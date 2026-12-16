@@ -48,8 +48,6 @@
   .pvbox { background: #9aa6b1; border-radius: 10px; padding: 12px; overflow: hidden; margin: 10px 0; }
   .pvscale { transform-origin: top left; }
   .pvscale .nl-page { box-shadow: 0 2px 10px rgba(0,0,0,.25); }
-  #msg { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 50; max-width: 92%; padding: 10px 16px; border-radius: 10px; background: var(--ink); color: #fff; }
-  #msg.err { background: var(--bad); }
   #fatal { position: fixed; left: 0; right: 0; top: 0; z-index: 99; background: var(--bad); color: #fff; padding: 10px 16px; }
 </style>
 <!-- 通知單排版元件（後台與各區列印頁共用）。用 include('NoticeLib') 帶入 -->
@@ -285,6 +283,236 @@ var NL = (function () {
 })();
 </script>
 
+<!-- 共用對話框與提示訊息（後台、各區列印頁、手機收款頁共用）。用 include('UiLib') 帶入 -->
+<style>
+  .ui-mask { position: fixed; inset: 0; z-index: 1000; background: rgba(32,42,52,.5); display: flex; align-items: center; justify-content: center; padding: 16px; animation: uiFade .12s ease-out; }
+  .ui-dlg { width: min(460px, 100%); max-height: calc(100vh - 32px); overflow: auto; background: #fff; color: #2b3540; border-radius: 14px; box-shadow: 0 12px 40px rgba(0,0,0,.25); padding: 20px 22px 18px; animation: uiPop .14s ease-out; font-size: 15px; line-height: 1.6; }
+  .ui-dlg.wide { width: min(560px, 100%); }
+  .ui-head { display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 700; margin: 0 0 10px; }
+  .ui-ico { flex: none; width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 17px; font-weight: 800; color: #fff; background: #44607b; }
+  .ui-dlg.danger .ui-ico { background: #9a3c42; }
+  .ui-dlg.danger .ui-head { color: #9a3c42; }
+  .ui-dlg.warn .ui-ico { background: #b07a1c; }
+  .ui-dlg.ok .ui-ico { background: #336549; }
+  .ui-body p { margin: 0 0 6px; }
+  .ui-body b { font-weight: 700; }
+  .ui-body .ui-mute { color: #58656f; font-size: 13.5px; }
+  .ui-body .ui-redt { color: #9a3c42; font-weight: 700; }
+  .ui-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; margin: 12px 0; }
+  .ui-stat { background: #eef2f5; border-radius: 10px; padding: 8px 12px; }
+  .ui-stat .k { font-size: 12.5px; color: #58656f; }
+  .ui-stat .v { font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.3; }
+  .ui-stat.bad { background: #f3e4e5; }
+  .ui-stat.bad .v { color: #9a3c42; }
+  .ui-note { margin-top: 10px; padding: 8px 12px; border-radius: 10px; background: #f1ece0; color: #785513; font-size: 13.5px; }
+  .ui-dlg.danger .ui-note { background: #f3e4e5; color: #9a3c42; }
+  .ui-field { margin-top: 12px; }
+  .ui-field label { display: block; font-size: 13.5px; color: #58656f; margin-bottom: 4px; }
+  .ui-field input, .ui-field textarea { width: 100%; box-sizing: border-box; border: 1px solid #cfd7df; border-radius: 9px; padding: 9px 12px; font: inherit; color: inherit; background: #fff; }
+  .ui-field textarea { min-height: 70px; resize: vertical; }
+  .ui-field input:focus, .ui-field textarea:focus { outline: 2px solid #44607b; border-color: transparent; }
+  .ui-field .ui-hint { font-size: 12.5px; color: #58656f; margin-top: 3px; }
+  .ui-field .ui-err { font-size: 13px; color: #9a3c42; margin-top: 3px; }
+  .ui-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+  .ui-chip { border: 1px solid #cfd7df; background: #fff; border-radius: 999px; padding: 4px 12px; font: inherit; font-size: 14px; cursor: pointer; color: #2b3540; }
+  .ui-chip.on { background: #44607b; border-color: #44607b; color: #fff; }
+  .ui-btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; flex-wrap: wrap; }
+  .ui-btn { min-height: 40px; padding: 0 18px; border-radius: 9px; border: 1px solid #cfd7df; background: #f7f9fa; color: #2b3540; font: inherit; font-weight: 700; cursor: pointer; }
+  .ui-btn:hover { filter: brightness(.97); }
+  .ui-btn.go { background: #44607b; border-color: #44607b; color: #fff; }
+  .ui-dlg.danger .ui-btn.go { background: #9a3c42; border-color: #9a3c42; }
+  .ui-dlg.ok .ui-btn.go { background: #336549; border-color: #336549; }
+  .ui-btn:disabled { opacity: .45; cursor: default; }
+  .ui-toasts { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 1100; display: flex; flex-direction: column; gap: 8px; align-items: center; width: min(560px, calc(100% - 24px)); pointer-events: none; }
+  .ui-toast { pointer-events: auto; display: flex; align-items: flex-start; gap: 10px; width: 100%; box-sizing: border-box; padding: 11px 12px 11px 14px; border-radius: 12px; background: #2b3540; color: #fff; box-shadow: 0 6px 20px rgba(0,0,0,.25); font-size: 15px; line-height: 1.5; animation: uiPop .14s ease-out; }
+  .ui-toast.ok { background: #336549; }
+  .ui-toast.err { background: #9a3c42; }
+  .ui-toast.warn { background: #785513; }
+  .ui-toast .ui-tico { flex: none; width: 22px; height: 22px; border-radius: 50%; background: rgba(255,255,255,.22); display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 13px; margin-top: 1px; }
+  .ui-toast .ui-tmsg { flex: 1; white-space: pre-line; word-break: break-word; }
+  .ui-toast .ui-tx { flex: none; border: 0; background: rgba(255,255,255,.18); color: #fff; width: 26px; height: 26px; border-radius: 50%; font-size: 15px; line-height: 1; cursor: pointer; }
+  @keyframes uiFade { from { opacity: 0; } }
+  @keyframes uiPop { from { opacity: 0; transform: translateY(6px) scale(.98); } }
+  @media (max-width: 520px) {
+    .ui-mask { align-items: flex-end; padding: 0; }
+    .ui-dlg, .ui-dlg.wide { width: 100%; border-radius: 16px 16px 0 0; padding: 18px 18px calc(16px + env(safe-area-inset-bottom)); max-height: 88vh; }
+    .ui-btns { flex-direction: column-reverse; }
+    .ui-btn { width: 100%; min-height: 50px; font-size: 16px; }
+    .ui-field input { min-height: 46px; font-size: 16px; }
+  }
+  @media print { .ui-mask, .ui-toasts { display: none !important; } }
+</style>
+<script>
+/*
+ * UI.confirm({ title, text 或 html, stats: [[名稱, 數字, 'bad']], note, ok, cancel, tone: 'primary'|'danger'|'warn'|'ok' }) → Promise<true/false>
+ * UI.form({ ...同上, fields: [{ k, label, value, placeholder, hint, required, textarea, chips: [...] }], typeword: '清除' }) → Promise<{k: 值} 或 null>
+ * UI.alert({ title, text, ok }) → Promise
+ * UI.toast(文字, 'ok'|'err'|'warn'|'', 毫秒)：錯誤預設不會自己消失，要按 × 關掉
+ */
+var UI = (function () {
+  var ICON = { primary: '?', danger: '!', warn: '!', ok: '✓', info: 'i' };
+  var chain = Promise.resolve();
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function el(tag, cls, html) { var e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; }
+
+  function body(o) {
+    var h = '';
+    if (o.html) h += o.html;
+    else if (o.text) h += String(o.text).split('\n').map(function (ln) { return '<p>' + esc(ln) + '</p>'; }).join('');
+    if (o.stats && o.stats.length) {
+      h += '<div class="ui-stats">' + o.stats.map(function (s) {
+        return '<div class="ui-stat' + (s[2] === 'bad' ? ' bad' : '') + '"><div class="k">' + esc(s[0]) + '</div><div class="v">' + esc(s[1]) + '</div></div>';
+      }).join('') + '</div>';
+    }
+    if (o.after) h += o.after;
+    if (o.note) h += '<div class="ui-note">' + o.note + '</div>';
+    return h;
+  }
+
+  /* 開一個對話框；一次只開一個，後面的排隊 */
+  function open(o, kind) {
+    var run = function () {
+      return new Promise(function (resolve) {
+        var tone = o.tone || 'primary';
+        var mask = el('div', 'ui-mask');
+        var dlg = el('div', 'ui-dlg ' + tone + (o.wide ? ' wide' : ''));
+        dlg.setAttribute('role', 'dialog');
+        dlg.setAttribute('aria-modal', 'true');
+        dlg.innerHTML = '<div class="ui-head"><span class="ui-ico">' + esc(o.icon || ICON[tone] || '?') + '</span><span>' + esc(o.title || '') + '</span></div>' +
+          '<div class="ui-body">' + body(o) + '</div>';
+        var fields = (o.fields || []).slice();
+        if (o.typeword) fields.push({ k: '__type', label: '請輸入「' + o.typeword + '」確認', placeholder: o.typeword, required: true });
+        var inputs = {};
+        fields.forEach(function (f) {
+          var box = el('div', 'ui-field');
+          var id = 'ui_' + Math.random().toString(36).slice(2, 8);
+          box.innerHTML = '<label for="' + id + '">' + esc(f.label || '') + (f.required ? '' : '<span style="font-size:12px">（選填）</span>') + '</label>';
+          if (f.chips && f.chips.length) {
+            var chips = el('div', 'ui-chips');
+            f.chips.forEach(function (c) {
+              var b = el('button', 'ui-chip');
+              b.type = 'button'; b.textContent = c;
+              b.addEventListener('click', function () {
+                Array.prototype.forEach.call(chips.children, function (x) { x.classList.toggle('on', x === b); });
+                inp.value = c; err.textContent = ''; check();
+              });
+              chips.appendChild(b);
+            });
+            box.appendChild(chips);
+          }
+          var inp = el(f.textarea ? 'textarea' : 'input');
+          inp.id = id;
+          if (!f.textarea) inp.type = 'text';
+          inp.value = f.value || '';
+          if (f.placeholder) inp.placeholder = f.placeholder;
+          inp.maxLength = f.maxlength || 200;
+          inp.autocomplete = 'off';
+          box.appendChild(inp);
+          var err = el('div', 'ui-err');
+          box.appendChild(err);
+          if (f.hint) box.appendChild(el('div', 'ui-hint', esc(f.hint)));
+          inp.addEventListener('input', function () { err.textContent = ''; check(); });
+          inputs[f.k] = { f: f, inp: inp, err: err };
+          dlg.appendChild(box);
+        });
+        var btns = el('div', 'ui-btns');
+        var bNo = null;
+        if (kind !== 'alert') {
+          bNo = el('button', 'ui-btn');
+          bNo.type = 'button'; bNo.textContent = o.cancel || '取消';
+          btns.appendChild(bNo);
+        }
+        var bGo = el('button', 'ui-btn go');
+        bGo.type = 'button'; bGo.textContent = o.ok || (kind === 'alert' ? '知道了' : '確定');
+        btns.appendChild(bGo);
+        dlg.appendChild(btns);
+        mask.appendChild(dlg);
+        var prevFocus = document.activeElement;
+        document.body.appendChild(mask);
+
+        function check() {
+          if (!o.typeword) return;
+          bGo.disabled = inputs.__type.inp.value.trim() !== o.typeword;
+        }
+        check();
+
+        var done = false;
+        function close(v) {
+          if (done) return;
+          done = true;
+          document.removeEventListener('keydown', onKey, true);
+          if (mask.parentNode) mask.parentNode.removeChild(mask);
+          try { if (prevFocus && prevFocus.focus) prevFocus.focus(); } catch (e) { /* 略過 */ }
+          resolve(v);
+        }
+        function submit() {
+          if (kind === 'alert') { close(true); return; }
+          if (kind === 'confirm') { close(true); return; }
+          var out = {}, bad = null;
+          Object.keys(inputs).forEach(function (k) {
+            var x = inputs[k], v = x.inp.value.trim();
+            if (x.f.required && !v) { x.err.textContent = k === '__type' ? '請輸入「' + o.typeword + '」' : '這一欄要填'; bad = bad || x.inp; }
+            if (k !== '__type') out[k] = v;
+          });
+          if (o.typeword && inputs.__type.inp.value.trim() !== o.typeword) bad = bad || inputs.__type.inp;
+          if (bad) { bad.focus(); return; }
+          close(out);
+        }
+        function onKey(e) {
+          if (e.key === 'Escape') { e.preventDefault(); close(kind === 'form' ? null : kind === 'alert'); }
+          else if (e.key === 'Enter' && !(e.target && e.target.tagName === 'TEXTAREA') && !(e.target && e.target.classList && e.target.classList.contains('ui-btn'))) {
+            if (!bGo.disabled) { e.preventDefault(); submit(); }
+          }
+        }
+        document.addEventListener('keydown', onKey, true);
+        bGo.addEventListener('click', submit);
+        if (bNo) bNo.addEventListener('click', function () { close(kind === 'form' ? null : false); });
+        mask.addEventListener('click', function (e) { if (e.target === mask && kind !== 'form' && !o.typeword) close(kind === 'alert'); });
+
+        var first = fields.length ? inputs[fields[0].k].inp : (o.tone === 'danger' && bNo ? bNo : bGo);
+        setTimeout(function () { try { first.focus(); if (first.select && first.value) first.select(); } catch (e) { /* 略過 */ } }, 30);
+      });
+    };
+    var p = chain.then(run, run);
+    chain = p.then(function () {}, function () {});
+    return p;
+  }
+
+  /* ---------- 提示訊息 ---------- */
+  var box = null;
+  var TICON = { ok: '✓', err: '!', warn: '!', '': 'i' };
+  function toast(text, kind, ms) {
+    kind = kind || '';
+    if (!box) { box = el('div', 'ui-toasts'); box.setAttribute('aria-live', 'polite'); document.body.appendChild(box); }
+    while (box.children.length >= 3) box.removeChild(box.firstChild);
+    var t = el('div', 'ui-toast ' + kind);
+    t.innerHTML = '<span class="ui-tico">' + TICON[kind] + '</span><span class="ui-tmsg"></span><button type="button" class="ui-tx" aria-label="關閉">×</button>';
+    t.querySelector('.ui-tmsg').textContent = text;
+    var kill = function () { if (t.parentNode) t.parentNode.removeChild(t); };
+    t.querySelector('.ui-tx').addEventListener('click', kill);
+    box.appendChild(t);
+    var stay = kind === 'err' && !ms;
+    if (!stay) setTimeout(kill, ms || 3500);
+    return { close: kill };
+  }
+  function clearToasts() { if (box) box.innerHTML = ''; }
+
+  return {
+    confirm: function (o) { return open(o, 'confirm'); },
+    form: function (o) { return open(o, 'form'); },
+    alert: function (o) { return open(o, 'alert'); },
+    toast: toast,
+    clearToasts: clearToasts,
+    esc: esc,
+  };
+})();
+</script>
+
 </head>
 <body>
 <div id="fatal" hidden></div>
@@ -334,7 +562,6 @@ var NL = (function () {
     </div>
   </div>
 </div>
-<div id="msg" hidden></div>
 
 <script>
 'use strict';
@@ -357,10 +584,9 @@ var sess = {
   del: function () { try { sessionStorage.removeItem('np:login'); } catch (e) { /* 略過 */ } },
 };
 
-var msgTimer = 0;
-function msg(t, err) {
-  var el = $('msg'); el.textContent = t; el.className = err ? 'err' : ''; el.hidden = false;
-  clearTimeout(msgTimer); msgTimer = setTimeout(function () { el.hidden = true; }, err ? 8000 : 3500);
+function msg(t, err, ms) {
+  if (err) UI.toast(t, ms ? 'warn' : 'err', ms);
+  else UI.toast(t, 'ok', ms);
 }
 
 /* 後端：「錄取通知單作業系統」Apps Script 的公開部署（網址由連結的 ?api= 帶入） */
@@ -377,7 +603,7 @@ function call(fn) {
   var args = Array.prototype.slice.call(arguments, 1);
   if (!API) return Promise.reject(new Error('缺少系統網址，請用學務股給的列印連結打開'));
   var ctrl = window.AbortController ? new AbortController() : null;
-  var slow = setTimeout(function () { msg('伺服器回應較慢，請稍候…', true); }, 20000);
+  var slow = setTimeout(function () { msg('伺服器回應較慢，請稍候…', true, 10000); }, 20000);
   var stop = setTimeout(function () { if (ctrl) ctrl.abort(); }, 60000);
   return fetch(API, { method: 'POST', redirect: 'follow', body: JSON.stringify(ACTIONS[fn](args)), headers: { 'Content-Type': 'text/plain;charset=utf-8' }, signal: ctrl ? ctrl.signal : undefined })
     .then(function (res) { return res.text(); }, function (e) { throw new Error(e && e.name === 'AbortError' ? '連線逾時，請再試一次' : '網路連線失敗，請確認網路'); })
@@ -468,9 +694,9 @@ function fileTitle(org) {
 function prepare(org, mode) {
   if (S.busy) return;
   S.busy = true;
-  msg('準備通知單中…');
+  UI.toast('準備通知單中…', '', 15000);
   call('apiPrintData', S.code, S.pass, org, mode).then(function (d) {
-    if (!d.items.length) { msg('沒有需要印的'); return; }
+    if (!d.items.length) { UI.clearToasts(); msg('沒有需要印的'); return; }
     var datas = d.items.map(function (x) { return NL.merge(x.d, d.vars); });
     return NL.ready().then(function () {
       var L = NL.layout(d.tpl, datas, d.a4);
@@ -484,7 +710,7 @@ function prepare(org, mode) {
       var box = $('pvPage');
       box.innerHTML = first;
       $('pv').hidden = false;
-      $('msg').hidden = true;
+      UI.clearToasts();
       var w = box.parentNode.clientWidth - 24;
       var sc = Math.min(1, w / (210 * 96 / 25.4));
       box.style.transform = 'scale(' + sc + ')';
