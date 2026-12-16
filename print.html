@@ -64,6 +64,7 @@
   .nl-notice { line-height: 1.6; }
   .nl-notice b { font-weight: 700; }
   .nl-notice red, .nl-notice .nl-red { color: #c00000; }
+  .nl-notice mark { background: #d9d9d9; color: inherit; padding: 0 .5mm; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .nl-title { text-align: center; font-size: 1.6em; font-weight: 700; letter-spacing: .05em; }
   .nl-sub { text-align: center; font-size: 1.25em; font-weight: 700; margin-top: .5mm; }
   .nl-person { display: flex; justify-content: space-between; align-items: center; gap: 4mm; border-top: 1.2px solid #000; border-bottom: 1.2px solid #000; padding: 2mm 0; margin: 2.5mm 0 2.5mm; }
@@ -111,9 +112,9 @@ var NL = (function () {
     });
   }
 
-  /* 先跳脫，再放行 <b> <u> <red>，最後代入欄位（欄位內容不會被當成標記） */
+  /* 先跳脫，再放行 <b> <u> <red> <mark>（灰底），最後代入欄位（欄位內容不會被當成標記） */
   function rich(text, data, preview) {
-    var t = esc(text).replace(/&lt;(\/?)(b|u|red)&gt;/g, '<$1$2>');
+    var t = esc(text).replace(/&lt;(\/?)(b|u|red|mark)&gt;/g, '<$1$2>');
     return t.replace(/\{\{\s*([^}]+?)\s*\}\}/g, function (all, k) {
       if (data && Object.prototype.hasOwnProperty.call(data, k)) return esc(data[k]);
       return preview ? '<span class="nl-miss">{{' + esc(k) + '}}</span>' : '';
