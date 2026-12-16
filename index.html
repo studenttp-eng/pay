@@ -119,6 +119,16 @@
   .scanbox .bar .btn { background: #2a2a2a; border-color: #444; color: #fff; width: 100%; }
 
   .ui-toasts { bottom: calc(110px + env(safe-area-inset-bottom)); }
+  .batchbtn { width: 100%; height: 52px; margin-top: 10px; border: 2px solid var(--acc); border-radius: 14px; background: var(--card); color: var(--acc); font-size: 17px; font-weight: 700; }
+  .scanbox .binfo { font-size: 17px; font-weight: 700; margin-bottom: 8px; color: #fff; }
+  .scanbox .binfo span { color: #ffd58a; }
+  .scanbox .status.ok { color: #9be3b6; }
+  .scanbox .bar .row2 { display: flex; gap: 10px; }
+  .scanbox .bar .row2 .btn { flex: 1; }
+  .scanbox .bar .btn.go2 { background: var(--ok); border-color: var(--ok); }
+  .scanbox .bar .btn.warnb { background: #b07a1c; border-color: #b07a1c; margin-bottom: 10px; height: 56px; font-size: 17px; }
+  .cart .money { font-size: 13px; color: var(--warn); margin: 0 0 6px; }
+  .pill.btnlike { border: 0; color: inherit; cursor: pointer; }
   .ui-pay-list { margin: 8px 0 0; padding: 0; list-style: none; max-height: 34vh; overflow: auto; border-top: 1px solid #e3e8ed; }
   .ui-pay-list li { display: flex; justify-content: space-between; gap: 8px; padding: 6px 2px; border-bottom: 1px solid #e3e8ed; font-size: 15px; }
   .browser-guide { background: var(--warn-bg); color: var(--warn); padding: 12px; border-radius: 12px; font-size: 14px; margin-bottom: 12px; }
@@ -154,6 +164,9 @@
   .ui-field input:focus, .ui-field textarea:focus { outline: 2px solid #44607b; border-color: transparent; }
   .ui-field .ui-hint { font-size: 12.5px; color: #58656f; margin-top: 3px; }
   .ui-field .ui-err { font-size: 13px; color: #9a3c42; margin-top: 3px; }
+  .ui-check { display: flex; align-items: center; gap: 10px; margin-top: 12px; padding: 10px 12px; border: 1px solid #cfd7df; border-radius: 10px; background: #fff; cursor: pointer; font-weight: 700; }
+  .ui-check input { width: 22px; height: 22px; flex: none; accent-color: #44607b; margin: 0; }
+  .ui-check.on { border-color: #44607b; background: #eef2f5; }
   .ui-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
   .ui-chip { border: 1px solid #cfd7df; background: #fff; border-radius: 999px; padding: 4px 12px; font: inherit; font-size: 14px; cursor: pointer; color: #2b3540; }
   .ui-chip.on { background: #44607b; border-color: #44607b; color: #fff; }
@@ -186,7 +199,8 @@
 <script>
 /*
  * UI.confirm({ title, text 或 html, stats: [[名稱, 數字, 'bad']], note, ok, cancel, tone: 'primary'|'danger'|'warn'|'ok' }) → Promise<true/false>
- * UI.form({ ...同上, fields: [{ k, label, value, placeholder, hint, required, textarea, chips: [...] }], typeword: '清除' }) → Promise<{k: 值} 或 null>
+ * UI.form({ ...同上, fields: [{ k, label, value, placeholder, hint, required, textarea, chips: [...] } 或 { k, check: '勾選文字', required }], typeword: '清除' }) → Promise<{k: 值} 或 null>
+ *   勾選欄回傳 true/false；required 的勾選欄沒勾時主按鈕按不下去
  * UI.alert({ title, text, ok }) → Promise
  * UI.toast(文字, 'ok'|'err'|'warn'|'', 毫秒)：錯誤預設不會自己消失，要按 × 關掉
  */
@@ -230,6 +244,17 @@ var UI = (function () {
         if (o.typeword) fields.push({ k: '__type', label: '請輸入「' + o.typeword + '」確認', placeholder: o.typeword, required: true });
         var inputs = {};
         fields.forEach(function (f) {
+          if (f.check) {
+            var lab = el('label', 'ui-check');
+            var cb = el('input');
+            cb.type = 'checkbox';
+            lab.appendChild(cb);
+            lab.appendChild(document.createTextNode(f.check));
+            cb.addEventListener('change', function () { lab.classList.toggle('on', cb.checked); check(); });
+            inputs[f.k] = { f: f, cb: cb };
+            dlg.appendChild(lab);
+            return;
+          }
           var box = el('div', 'ui-field');
           var id = 'ui_' + Math.random().toString(36).slice(2, 8);
           box.innerHTML = '<label for="' + id + '">' + esc(f.label || '') + (f.required ? '' : '<span style="font-size:12px">（選填）</span>') + '</label>';
@@ -277,8 +302,9 @@ var UI = (function () {
         document.body.appendChild(mask);
 
         function check() {
-          if (!o.typeword) return;
-          bGo.disabled = inputs.__type.inp.value.trim() !== o.typeword;
+          var off = !!o.typeword && inputs.__type.inp.value.trim() !== o.typeword;
+          Object.keys(inputs).forEach(function (k) { var x = inputs[k]; if (x.cb && x.f.required && !x.cb.checked) off = true; });
+          bGo.disabled = off;
         }
         check();
 
@@ -296,7 +322,9 @@ var UI = (function () {
           if (kind === 'confirm') { close(true); return; }
           var out = {}, bad = null;
           Object.keys(inputs).forEach(function (k) {
-            var x = inputs[k], v = x.inp.value.trim();
+            var x = inputs[k];
+            if (x.cb) { if (x.f.required && !x.cb.checked) bad = bad || x.cb; out[k] = x.cb.checked; return; }
+            var v = x.inp.value.trim();
             if (x.f.required && !v) { x.err.textContent = k === '__type' ? '請輸入「' + o.typeword + '」' : '這一欄要填'; bad = bad || x.inp; }
             if (k !== '__type') out[k] = v;
           });
@@ -315,7 +343,8 @@ var UI = (function () {
         if (bNo) bNo.addEventListener('click', function () { close(kind === 'form' ? null : false); });
         mask.addEventListener('click', function (e) { if (e.target === mask && kind !== 'form' && !o.typeword) close(kind === 'alert'); });
 
-        var first = fields.length ? inputs[fields[0].k].inp : (o.tone === 'danger' && bNo ? bNo : bGo);
+        var firstIn = fields.filter(function (f) { return !f.check; })[0];
+        var first = firstIn ? inputs[firstIn.k].inp : (o.tone === 'danger' && bNo ? bNo : bGo);
         setTimeout(function () { try { first.focus(); if (first.select && first.value) first.select(); } catch (e) { /* 略過 */ } }, 30);
       });
     };
@@ -390,7 +419,7 @@ var UI = (function () {
   <header class="top">
     <div class="row">
       <h1 id="hName">收款</h1>
-      <span id="netPill" class="pill">同步中</span>
+      <button id="netPill" class="pill btnlike" title="立即同步">同步中</button>
       <button id="btnDaily" class="iconbtn">日結</button>
       <button id="btnMenu" class="iconbtn" aria-label="選單">⋯</button>
     </div>
@@ -408,6 +437,7 @@ var UI = (function () {
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 8v8M10 8v8M13 8v8M16.5 8v8"/></svg>
       掃描通知單或 App QR
     </button>
+    <button id="btnBatch" class="batchbtn">整疊收款（班幹部拿一疊來）</button>
     <div class="searchbox">
       <input id="inSearch" type="text" enterkeyhint="search" autocomplete="off" autocapitalize="characters" placeholder="輸入學代或姓名">
       <button id="btnClear" class="clear" aria-label="清除" hidden>×</button>
@@ -420,6 +450,7 @@ var UI = (function () {
   <div class="cart" id="cart" hidden>
     <div class="in">
       <ul id="cartList"></ul>
+      <div class="money" id="cartHint"></div>
       <div class="row">
         <div class="sum">本次收款 <span id="cartN"></span> 筆　<b id="cartSum"></b> 元</div>
         <button class="btn sm" id="btnCartClear">清空</button>
@@ -479,8 +510,13 @@ var UI = (function () {
     <div id="scanFrame" class="frame"><i></i><i></i><i></i><i></i></div>
   </div>
   <div class="bar">
+    <div id="batchInfo" class="binfo" hidden></div>
     <div id="scanStatus" class="status"></div>
-    <button id="btnScanClose" class="btn">關閉</button>
+    <button id="btnBatchGo" class="btn warnb" hidden>已抽出這張，繼續掃描</button>
+    <div class="row2">
+      <button id="btnScanClose" class="btn">關閉</button>
+      <button id="btnBatchDone" class="btn go2" hidden>掃完了，前往確認</button>
+    </div>
   </div>
 </div>
 
@@ -490,7 +526,7 @@ var UI = (function () {
 /* 錄取通知單｜手機收款（放在 GitHub Pages）
    後端是「錄取通知單作業系統」Apps Script 的公開部署；所有資料都經由它讀寫。 */
 (function () {
-  var VERSION = '0.4.0';
+  var VERSION = '0.5.0';
   var TZ = 'Asia/Taipei';
   var CODE_IN = /TW\d{8}/i;
 
@@ -563,19 +599,24 @@ var UI = (function () {
   }
   function applyData(d) {
     S.cfg = d.cfg; S.people = d.people; S.state = {}; S.ver = d.ver; S.points = d.points; S.orgPoint = d.orgPoint || {};
-    Object.keys(d.state || {}).forEach(function (id) { var s = d.state[id]; S.state[id] = { net: s[0], pp: s[1], t: s[2], op: s[3] }; });
+    Object.keys(d.state || {}).forEach(function (id) { var s = d.state[id]; S.state[id] = { net: s[0], pp: s[1], t: s[2], op: s[3], back: s[4] || 0, bt: s[5] || '', bop: s[6] || '', bpoint: s[7] || '' }; });
     index();
-    S.lastSync = hhmm(Date.now()); S.online = true;
-    store.set(dataKey(), { cfg: S.cfg, people: S.people, state: S.state, ver: S.ver, points: S.points, orgPoint: S.orgPoint, lastSync: S.lastSync });
+    S.lastSync = hhmm(Date.now()); S.syncTs = Date.now(); S.online = true;
+    store.set(dataKey(), { cfg: S.cfg, people: S.people, state: S.state, ver: S.ver, points: S.points, orgPoint: S.orgPoint, lastSync: S.lastSync, syncTs: S.syncTs });
     renderAll();
   }
   function loadCache() {
     var d = store.get(dataKey(), null);
     if (!d) return false;
-    S.cfg = d.cfg; S.people = d.people || []; S.state = d.state || {}; S.ver = d.ver || ''; S.points = d.points || []; S.orgPoint = d.orgPoint || {}; S.lastSync = d.lastSync || '';
+    S.cfg = d.cfg; S.people = d.people || []; S.state = d.state || {}; S.ver = d.ver || ''; S.points = d.points || []; S.orgPoint = d.orgPoint || {}; S.lastSync = d.lastSync || ''; S.syncTs = d.syncTs || 0;
     index();
+    loadCart();
     return true;
   }
+  /* 本次收款（整疊可能幾十張）存在手機上，重新整理也不會不見 */
+  function cartKey() { return 'np1:cart:' + hash(S.api + '|' + S.act); }
+  function saveCart() { store.set(cartKey(), S.cart); }
+  function loadCart() { var c = store.get(cartKey(), []); S.cart = Array.isArray(c) ? c.filter(function (x) { return x && S.byId[x.id]; }) : []; }
   function saveCacheState() {
     var d = store.get(dataKey(), null);
     if (d) { d.state = S.state; store.set(dataKey(), d); }
@@ -589,6 +630,11 @@ var UI = (function () {
   function netOf(id) { return (S.state[id] ? S.state[id].net : 0) + pendingAmt(id); }
   function dueOf(p) { if (p.x) return 0; if (p.f === null || p.f === undefined) return null; return Math.max(0, p.f - netOf(p.i)); }
   function inCart(id) { return S.cart.some(function (c) { return c.id === id; }); }
+  /* 自往繳回上聯：只有「通知單兼車票」（上下聯）的活動才有 */
+  function twoPart() { return !!(S.cfg && S.cfg.ticket === '通知單兼車票'); }
+  function pendingSelf(id) { return myQueue().some(function (q) { return q.items.some(function (it) { return it.id === id && it.self; }); }); }
+  function isBack(id) { return !!(S.state[id] && S.state[id].back) || pendingSelf(id); }
+  function needSelf(p) { return twoPart() && !p.x && p.s === '自往' && !isBack(p.i); }
 
   /* ---------- 同步 ---------- */
   function syncNow(manual) {
@@ -597,7 +643,7 @@ var UI = (function () {
     return callApi('sync', { ver: S.ver }).then(function (d) {
       if (!d.ok) { if (d.code === 'AUTH' || d.code === 'ENDED' || d.code === 'NO_ACT') { forceLogin(d.error); return; } toast(d.error, 'err'); return; }
       S.online = true;
-      if (d.light) { S.lastSync = hhmm(Date.now()); renderStatus(); if (manual) toast('已是最新'); return; }
+      if (d.light) { S.lastSync = hhmm(Date.now()); S.syncTs = Date.now(); var dc = store.get(dataKey(), null); if (dc) { dc.lastSync = S.lastSync; dc.syncTs = S.syncTs; store.set(dataKey(), dc); } renderStatus(); renderHeader(); if (manual) toast('已是最新'); return; }
       applyData(d);
       if (manual) toast('已同步');
     }, function (e) {
@@ -611,7 +657,7 @@ var UI = (function () {
     var q = myQueue()[0];
     if (flushing || !S.pass || !q) return Promise.resolve();
     flushing = true;
-    return callApi('pay', { items: q.items.map(function (it) { return { uid: it.uid, id: it.id, ts: q.ts }; }), batch: q.batch, op: q.op, point: q.point }).then(function (d) {
+    return callApi('pay', { items: q.items.map(function (it) { return { uid: it.uid, id: it.id, ts: q.ts, self: it.self ? 1 : 0 }; }), batch: q.batch, rep: q.rep || '', op: q.op, point: q.point }).then(function (d) {
       S.online = true;
       if (!d.ok) {
         if (d.code === 'BUSY') return;
@@ -624,12 +670,19 @@ var UI = (function () {
       (d.results || []).forEach(function (r) {
         var it = q.items.filter(function (x) { return x.uid === r.uid; })[0];
         if (!it) return;
-        if (r.status === 'ok') {
-          var s = S.state[it.id] || (S.state[it.id] = { net: 0, pp: '', t: '', op: '' });
+        var s = S.state[it.id] || (S.state[it.id] = { net: 0, pp: '', t: '', op: '', back: 0 });
+        if (r.status === 'ok' && it.self) {
+          s.back = 1; s.bt = r.t || s.bt; s.bop = q.op; s.bpoint = q.point;
+          updateRecent(it.uid, { st: 'ok', amt: 0 });
+        } else if (r.status === 'ok') {
           if (!r.dup) { s.net += r.amt; s.pp = q.point; s.t = r.t; s.op = q.op; }
           updateRecent(it.uid, { st: 'ok', amt: r.amt });
+        } else if (r.status === 'already' && it.self) {
+          s.back = 1; s.bt = r.t; s.bop = r.op; s.bpoint = r.point;
+          updateRecent(it.uid, { st: 'already', msg: '已於 ' + String(r.t).slice(5, 16) + ' 由 ' + r.op + '（' + r.point + '）收回上聯' });
+          toast(it.n + ' 的上聯先前已由 ' + r.op + '（' + r.point + '）收回', 'warn', 8000);
         } else if (r.status === 'already') {
-          S.state[it.id] = { net: r.net, pp: r.point, t: r.t, op: r.op };
+          s.net = r.net; s.pp = r.point; s.t = r.t; s.op = r.op;
           updateRecent(it.uid, { st: 'already', msg: '已於 ' + String(r.t).slice(5, 16) + ' 由 ' + r.op + '（' + r.point + '）收過' });
           toast(it.n + ' 先前已由 ' + r.op + '（' + r.point + '）收過，這筆不重複收', 'warn', 8000);
         } else {
@@ -686,12 +739,19 @@ var UI = (function () {
     $('sCount').textContent = '搭車 ' + bus + ' 人・已繳 ' + paid;
     var b = '';
     if (S.cfg && S.cfg.status === '演練') b += '<div class="banner warn">演練中：收的款正式上線前會清除</div>';
+    /* 開櫃前要同步：上次同步不是今天，或超過 30 分鐘，就提醒 */
+    var stale = !S.syncTs || Date.now() - S.syncTs > 30 * 60000 || parts(new Date(S.syncTs)).day !== parts(new Date()).day;
+    if (stale) b += '<div class="banner warn" style="display:flex;align-items:center;gap:10px"><span style="flex:1">資料可能不是最新' + (S.lastSync ? '（上次同步 ' + esc(S.lastSync) + '）' : '') + '。開櫃前請先同步。</span><button class="btn sm primary" data-sync="1">立即同步</button></div>';
     if (S.cfg && S.cfg.refundBy) b += '<div class="hint" style="margin:-4px 2px 8px">退費截止：' + esc(S.cfg.refundBy) + '</div>';
     $('banner').innerHTML = b;
   }
   function statusTag(p) {
     if (p.x) return '<span class="tag err">已移除' + (netOf(p.i) > 0 ? '・待退費' : '') + '</span>';
-    if (p.s === '自往') return '<span class="tag self">自往</span>';
+    if (p.s === '自往') {
+      if (!twoPart()) return '<span class="tag self">自往</span>';
+      if (isBack(p.i)) return '<span class="tag ok">自往・已繳回</span>';
+      return inCart(p.i) ? '<span class="tag wait">已加入</span>' : '<span class="tag self">自往・待繳回上聯</span>';
+    }
     var due = dueOf(p);
     if (due === null) return '<span class="tag warn">未設車資</span>';
     if (due === 0) return '<span class="tag ok">已繳</span>';
@@ -719,8 +779,8 @@ var UI = (function () {
     box.innerHTML = '<div class="list">' + list.map(function (r) {
       var tag = { pending: '<span class="tag wait">待送出</span>', ok: '<span class="tag ok">完成</span>', already: '<span class="tag warn">先前已收</span>', fail: '<span class="tag err">失敗</span>', revoked: '<span class="tag err">已撤銷</span>', refund: '<span class="tag warn">已退費</span>' }[r.st] || '';
       var canUndo = (r.st === 'ok' || r.st === 'refund') && Date.now() - r.ts < undoMs;
-      return '<div class="item"><div class="main"><div class="nm">' + esc(r.n) + ' <span style="font-weight:600;font-size:15px">' + (r.amt < 0 ? '−' : '') + money(Math.abs(r.amt)) + ' 元</span></div>' +
-        '<div class="meta">' + esc(hhmm(r.ts)) + '・' + esc(r.c) + (r.batch ? '・代購' : '') + (r.msg ? '・' + esc(r.msg) : '') + '</div></div>' + tag +
+      return '<div class="item"><div class="main"><div class="nm">' + esc(r.n) + ' <span style="font-weight:600;font-size:15px">' + (r.self ? '自往繳回上聯' : (r.amt < 0 ? '−' : '') + money(Math.abs(r.amt)) + ' 元') + '</span></div>' +
+        '<div class="meta">' + esc(hhmm(r.ts)) + '・' + esc(r.c) + (r.batch ? '・整疊' + (r.rep ? '（代表 ' + esc(r.rep) + '）' : '') : '') + (r.msg ? '・' + esc(r.msg) : '') + '</div></div>' + tag +
         (canUndo ? ' <button class="btn sm" data-undo="' + esc(r.uid) + '">撤銷</button>' : '') + '</div>';
     }).join('') + '</div>';
   }
@@ -729,10 +789,12 @@ var UI = (function () {
     $('cart').hidden = !c.length;
     if (!c.length) return;
     var sum = c.reduce(function (a, x) { return a + x.amt; }, 0);
-    $('cartList').innerHTML = c.map(function (x, i) { return '<li><b>' + esc(x.n) + '</b><span class="hint" style="margin:0">' + esc(x.s) + '</span><span style="margin-left:auto">' + money(x.amt) + '</span><button class="x" data-rm="' + i + '" aria-label="移除">×</button></li>'; }).join('');
+    var selfN = c.filter(function (x) { return x.self; }).length;
+    $('cartList').innerHTML = c.map(function (x, i) { return '<li><b>' + esc(x.n) + '</b><span class="hint" style="margin:0">' + esc(x.k || '') + '・' + esc(x.s) + '</span><span style="margin-left:auto">' + (x.self ? '繳回上聯' : money(x.amt)) + '</span><button class="x" data-rm="' + i + '" aria-label="移除">×</button></li>'; }).join('');
     $('cartN').textContent = c.length;
     $('cartSum').textContent = money(sum);
-    $('btnCartPay').textContent = '確認收款 ' + money(sum) + ' 元';
+    $('cartHint').textContent = sum > 0 ? '請先收下現金，再按確認。' + (selfN ? '其中自往 ' + selfN + ' 張只收上聯。' : '') : '自往不收費，請收下簽名的上聯再按確認。';
+    $('btnCartPay').textContent = sum > 0 ? '已收現金，確認 ' + money(sum) + ' 元' : '確認繳回上聯 ' + selfN + ' 張';
   }
 
   /* ---------- 人員卡片 ---------- */
@@ -750,14 +812,19 @@ var UI = (function () {
       var st = S.state[p.i];
       var net = netOf(p.i), due = dueOf(p), pend = pendingAmt(p.i);
       html += '<div class="entry"><div class="top"><b>' + esc(p.s) + '</b>' + (p.e ? '<span class="hint" style="margin:0">' + esc(p.e) + '</span>' : '') + statusTag(p) +
-        '<span class="amt">' + (p.f === null || p.f === undefined ? '—' : money(p.f)) + ' 元</span></div>';
+        '<span class="amt">' + (p.s === '自往' ? '' : p.f === null || p.f === undefined ? '—' : money(p.f) + ' 元') + '</span></div>';
       if (st && st.net > 0) html += '<div class="hint">已收 ' + money(st.net) + ' 元：' + esc(String(st.t).slice(5, 16)) + '・' + esc(st.op) + '（' + esc(st.pp) + '）</div>';
       if (pend) html += '<div class="hint">本機待送出 ' + money(pend) + ' 元</div>';
       var btns = '';
       if (due > 0 && !inCart(p.i)) btns += '<button class="btn primary" data-add="' + esc(p.i) + '">加入收款 ' + money(due) + ' 元</button>';
       if (inCart(p.i)) btns += '<button class="btn" disabled>已加入本次收款</button>';
       if (st && st.net > 0 && !pend) btns += '<button class="btn danger" data-refund="' + esc(p.i) + '">退費…</button>';
-      if (p.s === '自往' && !p.x) btns += '<div class="hint">自往不需收款</div>';
+      if (p.s === '自往' && !p.x) {
+        if (!twoPart()) btns += '<div class="hint">自往不需收款</div>';
+        else if (st && st.back) btns += '<div class="hint">已繳回上聯：' + esc(String(st.bt).slice(5, 16)) + '・' + esc(st.bop) + '（' + esc(st.bpoint) + '）</div>';
+        else if (pendingSelf(p.i)) btns += '<div class="hint">已繳回上聯（本機待送出）</div>';
+        else if (!inCart(p.i)) btns += '<button class="btn primary" data-self="' + esc(p.i) + '">已繳回上聯</button><div class="hint" style="width:100%">自往不收費，但要收回本人簽名的上聯。</div>';
+      }
       if (due === null) btns += '<div class="hint">' + esc(p.s) + ' 還沒設定車資，請洽學務股</div>';
       html += (btns ? '<div class="actions" style="margin-top:8px">' + btns + '</div>' : '') + '</div>';
       void net;
@@ -771,9 +838,20 @@ var UI = (function () {
     var p = S.byId[id];
     var due = dueOf(p);
     if (!p || !(due > 0) || inCart(id)) return;
-    S.cart.push({ id: id, n: p.n, c: p.c, s: p.s, amt: due });
+    S.cart.push({ id: id, n: p.n, c: p.c, k: p.k, s: p.s, amt: due });
     beep(1500);
-    renderCart();
+    renderCart(); saveCart();
+    if (S.fromScanner) { hide('cardOverlay'); openScanner(); }
+    else { openCard(p.c); }
+    renderResults();
+  }
+
+  function addSelf(id) {
+    var p = S.byId[id];
+    if (!p || !needSelf(p) || inCart(id)) return;
+    S.cart.push({ id: id, n: p.n, c: p.c, k: p.k, s: p.s, amt: 0, self: true });
+    beep(1500);
+    renderCart(); saveCart();
     if (S.fromScanner) { hide('cardOverlay'); openScanner(); }
     else { openCard(p.c); }
     renderResults();
@@ -783,30 +861,52 @@ var UI = (function () {
     var c = S.cart.slice();
     if (!c.length) return;
     var sum = c.reduce(function (a, x) { return a + x.amt; }, 0);
+    var selfN = c.filter(function (x) { return x.self; }).length;
+    var okText = sum > 0 ? '已收現金，確認 ' + money(sum) + ' 元' : '確認繳回上聯 ' + selfN + ' 張';
     if (c.length > 1) {
-      UI.confirm({
-        title: '代購合計收款', tone: 'ok', icon: '收',
-        stats: [['人數', c.length + ' 人'], ['合計', money(sum) + ' 元']],
-        after: '<ul class="ui-pay-list">' + c.map(function (x) { return '<li><span>' + esc(x.n) + '<span class="ui-mute">　' + esc(x.s) + '</span></span><b>' + money(x.amt) + '</b></li>'; }).join('') + '</ul>',
-        ok: '確認收款 ' + money(sum) + ' 元',
-      }).then(function (yes) { if (yes) doPay(c, sum); });
+      /* 整疊／代購：依班別小計，並記下代表姓名 */
+      var groups = [], gi = {};
+      c.forEach(function (x) {
+        var k = x.k || '（未填班別）';
+        if (!(k in gi)) { gi[k] = groups.length; groups.push({ k: k, n: 0, amt: 0, list: [] }); }
+        var g = groups[gi[k]]; g.n++; g.amt += x.amt; g.list.push(x);
+      });
+      var list = '<ul class="ui-pay-list">' + groups.map(function (g) {
+        return '<li style="background:#eef2f5;font-weight:700"><span>' + esc(g.k) + '　' + g.n + ' 張</span><span>' + money(g.amt) + ' 元</span></li>' +
+          g.list.map(function (x) { return '<li><span>' + esc(x.n) + '<span class="ui-mute">　' + esc(x.s) + '</span></span><b>' + (x.self ? '繳回上聯' : money(x.amt)) + '</b></li>'; }).join('');
+      }).join('') + '</ul>';
+      UI.form({
+        title: '整疊收款確認', tone: 'ok', icon: '收', wide: true,
+        stats: [['張數', c.length + ' 張'], ['合計', money(sum) + ' 元']].concat(selfN ? [['其中自往', selfN + ' 張']] : []),
+        after: list,
+        fields: [{ k: 'rep', label: '代表姓名（拿來繳費的人）', placeholder: '王小明（北14宗002 班長）', required: true, maxlength: 40 }],
+        note: sum > 0 ? '請先收下現金 <b>' + money(sum) + ' 元</b>，再按確認。錢不夠時先取消，在清單上按 × 移除沒繳錢的那幾張。' : '',
+        ok: okText,
+      }).then(function (r) { if (r) doPay(c, sum, r.rep); });
       return;
     }
-    doPay(c, sum);
+    doPay(c, sum, '');
   }
 
-  function doPay(c, sum) {
+  function doPay(c, sum, rep) {
     var batch = c.length > 1 ? 'B' + Date.now().toString(36) + rand(3) : '';
     var ts = Date.now();
-    var items = c.map(function (x) { return { uid: uuid(), id: x.id, amt: x.amt, n: x.n }; });
-    S.queue.push({ qid: uuid(), api: S.api, act: S.act, op: S.op, point: S.point, batch: batch, ts: ts, items: items });
+    var items = c.map(function (x) { var it = { uid: uuid(), id: x.id, amt: x.amt, n: x.n }; if (x.self) it.self = 1; return it; });
+    S.queue.push({ qid: uuid(), api: S.api, act: S.act, op: S.op, point: S.point, batch: batch, rep: rep || '', ts: ts, items: items });
     saveQueue();
-    items.forEach(function (it, i) { S.recent.unshift({ api: S.api, act: S.act, uid: it.uid, id: it.id, n: it.n, c: c[i].c, amt: it.amt, ts: ts, st: 'pending', batch: batch }); });
+    items.forEach(function (it, i) { S.recent.unshift({ api: S.api, act: S.act, uid: it.uid, id: it.id, n: it.n, c: c[i].c, amt: it.amt, self: it.self ? 1 : 0, ts: ts, st: 'pending', batch: batch, rep: rep || '' }); });
     saveRecent();
-    S.cart = [];
+    S.cart = []; saveCart();
+    var selfN = c.filter(function (x) { return x.self; }).length, payN = c.length - selfN;
+    var tips = [];
+    if (twoPart()) {
+      if (payN) tips.push('在 ' + payN + ' 張通知單的下聯<b>蓋收費章</b>，撕下<b>上聯</b>依日期收好。');
+      if (selfN) tips.push('自往 ' + selfN + ' 張：收下本人簽名的<b>上聯</b>，依日期收好。');
+    } else tips.push('請交付車票。');
     $('doneBody').innerHTML = '<div style="width:64px;height:64px;border-radius:50%;background:var(--ok);color:#fff;font-size:34px;display:flex;align-items:center;justify-content:center;margin:0 auto 8px">✓</div>' +
-      '<div class="big">' + money(sum) + ' 元</div><div class="hint">' + c.map(function (x) { return esc(x.n); }).join('、') + '</div>' +
-      (S.cfg && S.cfg.ticket === '通知單兼車票' ? '<div class="banner warn" style="text-align:left">請在通知單蓋收費章，撕下上聯留存。</div>' : '<div class="banner warn" style="text-align:left">請交付車票。</div>');
+      '<div class="big">' + money(sum) + ' 元</div><div class="hint">' + c.length + ' 張' + (rep ? '・代表：' + esc(rep) : '') + '</div>' +
+      '<div class="hint" style="max-height:20vh;overflow:auto">' + c.map(function (x) { return esc(x.n); }).join('、') + '</div>' +
+      '<div class="banner warn" style="text-align:left">' + tips.join('<br>') + '</div>';
     show('doneOverlay');
     beep(1800);
     renderAll();
@@ -825,15 +925,18 @@ var UI = (function () {
       title: kind, tone: 'danger', icon: '↩',
       html: '<p><b style="font-size:17px">' + esc(p.n) + '</b>　<span class="ui-mute">' + esc(p.c) + '・' + esc(p.s) + '</span></p>',
       stats: [['退還金額', money(back) + ' 元', 'bad']],
-      fields: [{ k: 'reason', label: '退費原因', required: true, maxlength: 100, chips: ['取消參加', '改自往', '更換搭車點', '重複繳費'], placeholder: '點上面的選項，或自己填寫' }],
-      note: '確認後請把現金交給本人。',
+      fields: [
+        { k: 'reason', label: '退費原因', required: true, maxlength: 100, chips: ['取消參加', '改自往', '更換搭車點', '重複繳費'], placeholder: '點上面的選項，或自己填寫' },
+        { k: 'got', check: twoPart() ? '已收回下聯（通知單）' : '已收回車票', required: true },
+      ],
+      note: '收回' + (twoPart() ? '下聯' : '車票') + '並確認後，把現金交給本人。',
       ok: '確認退費 ' + money(back) + ' 元',
-    }).then(function (r) { if (r) doRefund(id, p, st, r.reason); });
+    }).then(function (r) { if (r) doRefund(id, p, st, r.reason, r.got); });
   }
 
-  function doRefund(id, p, st, reason) {
+  function doRefund(id, p, st, reason, got) {
     var uid = uuid();
-    callApi('refund', { uid: uid, id: id, reason: reason }).then(function (d) {
+    callApi('refund', { uid: uid, id: id, reason: reason, got: got ? 1 : 0 }).then(function (d) {
       if (!d.ok) { toast(d.error, 'err', 8000); return; }
       st.net += d.amt;
       saveCacheState();
@@ -849,10 +952,10 @@ var UI = (function () {
     var r = S.recent.filter(function (x) { return x.uid === uid; })[0];
     if (!r) return;
     UI.confirm({
-      title: '撤銷這筆收款', tone: 'warn',
-      html: '<p><b style="font-size:17px">' + esc(r.n) + '</b>　<span class="ui-mute">' + esc(r.c || '') + '・' + hhmm(r.ts) + ' 收款</span></p>',
-      stats: [['金額', money(Math.abs(r.amt)) + ' 元']],
-      note: '撤銷後這筆不算收款，紀錄會保留並註明撤銷。請把錢還給對方。',
+      title: r.self ? '撤銷自往繳回上聯' : '撤銷這筆收款', tone: 'warn',
+      html: '<p><b style="font-size:17px">' + esc(r.n) + '</b>　<span class="ui-mute">' + esc(r.c || '') + '・' + hhmm(r.ts) + (r.self ? ' 繳回上聯' : ' 收款') + '</span></p>',
+      stats: r.self ? [] : [['金額', money(Math.abs(r.amt)) + ' 元']],
+      note: r.self ? '撤銷後這位會回到「待繳回上聯」，請把上聯還給對方。' : '撤銷後這筆不算收款，紀錄會保留並註明撤銷。請把錢還給對方。',
       ok: '撤銷',
     }).then(function (yes) { if (yes) doUndo(uid, r); });
   }
@@ -861,7 +964,7 @@ var UI = (function () {
     callApi('undo', { uid: uid }).then(function (d) {
       if (!d.ok) { toast(d.error, 'err', 7000); return; }
       var st = S.state[r.id];
-      if (st && !d.already) st.net -= r.amt;
+      if (st && !d.already) { if (r.self) st.back = 0; else st.net -= r.amt; }
       saveCacheState();
       updateRecent(uid, { st: 'revoked' });
       toast('已撤銷');
@@ -881,11 +984,11 @@ var UI = (function () {
       var s = d.sum;
       var html = '<p class="hint" style="margin-top:-4px">' + esc(d.date) + '・收款點「' + esc(d.point) + '」（含所有收款人）</p>' +
         (n ? '<div class="banner warn">本機還有 ' + n + ' 筆待送出，送出後才會算進來</div>' : '') +
-        '<div style="text-align:center;margin:8px 0 14px"><div class="hint">應有現金</div><div class="big">' + money(s.total) + ' 元</div><div class="hint">共 ' + s.n + ' 筆</div></div>' +
+        '<div style="text-align:center;margin:8px 0 14px"><div class="hint">應有現金</div><div class="big">' + money(s.total) + ' 元</div><div class="hint">共 ' + s.n + ' 筆' + (s.self ? '・自往繳回上聯 ' + s.self + ' 張' : '') + '</div></div>' +
         '<table class="st"><tr><th>類型</th><th>筆數</th><th>金額</th></tr>' + Object.keys(s.byType).map(function (k) { return '<tr><td>' + esc(k) + '</td><td>' + s.byType[k].n + '</td><td>' + money(s.byType[k].amt) + '</td></tr>'; }).join('') + '</table>' +
         '<h3 style="margin-top:16px">依收款人</h3><table class="st"><tr><th>收款人</th><th>筆數</th><th>金額</th></tr>' + Object.keys(s.byOp).map(function (k) { return '<tr><td>' + esc(k) + '</td><td>' + s.byOp[k].n + '</td><td>' + money(s.byOp[k].amt) + '</td></tr>'; }).join('') + '</table>' +
         '<h3 style="margin-top:16px">明細</h3><table class="st"><tr><th>時間・姓名</th><th>類型</th><th>金額</th></tr>' + d.list.slice().reverse().map(function (x) {
-          return '<tr class="' + (x[7] ? 'rv' : '') + '"><td>' + esc(x[0]) + ' ' + esc(x[1]) + (x[6] ? ' <span class="tag wait">代購</span>' : '') + '<div class="hint" style="margin:0">' + esc(x[5]) + '</div></td><td>' + esc(x[3]) + '</td><td>' + money(x[4]) + '</td></tr>';
+          return '<tr class="' + (x[7] ? 'rv' : '') + '"><td>' + esc(x[0]) + ' ' + esc(x[1]) + (x[6] ? ' <span class="tag wait">整疊</span>' : '') + '<div class="hint" style="margin:0">' + esc(x[5]) + (x[8] ? '・' + esc(x[8]) : '') + '</div></td><td>' + esc(x[3]) + '</td><td>' + money(x[4]) + '</td></tr>';
         }).join('') + '</table>';
       $('dailyBody').innerHTML = html;
     }, function (e) { $('dailyBody').innerHTML = '<div class="banner err">' + esc(e.message) + '（日結要在連線狀態下查看）</div>'; });
@@ -925,13 +1028,16 @@ var UI = (function () {
     }
     return detectorPromise;
   }
-  function scanStatus(m, err) { var el = $('scanStatus'); el.textContent = m; el.className = 'status' + (err ? ' err' : ''); }
+  function scanStatus(m, err, ok) { var el = $('scanStatus'); el.textContent = m; el.className = 'status' + (err ? ' err' : ok ? ' ok' : ''); }
   function openScanner() {
     if (scan.on) return;
-    scan.on = true; scan.locked = false; scan.busy = false; S.fromScanner = true;
+    scan.on = true; scan.locked = false; scan.busy = false; S.fromScanner = !B.on;
     $('scanOverlay').hidden = false;
+    $('batchInfo').hidden = !B.on; $('btnBatchDone').hidden = !B.on; $('btnBatchGo').hidden = true;
+    $('btnScanClose').textContent = B.on ? '暫停' : '關閉';
+    if (B.on) batchInfo();
     var n = S.cart.length;
-    scanStatus(n ? '本次已加入 ' + n + ' 筆，繼續掃描或關閉後確認收款' : '啟動相機中…');
+    scanStatus(n && !B.on ? '本次已加入 ' + n + ' 筆，繼續掃描或關閉後確認收款' : '啟動相機中…');
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { scanStatus('這個瀏覽器無法使用相機，請改用手動輸入', true); return; }
     var v = $('scanVideo');
     navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } }).then(function (stream) {
@@ -940,7 +1046,7 @@ var UI = (function () {
     }).then(function () { if (!scan.on) return; return getDetector(); }).then(function (det) {
       if (!scan.on || !det) return;
       scan.det = det;
-      scanStatus(n ? '本次已加入 ' + n + ' 筆。請把下一張條碼或 QR 碼放進白框' : '請把通知單條碼或 App 的 QR 碼放進白框內');
+      scanStatus(B.on ? '整疊模式：一張一張放進白框，對到就會自動加入' : n ? '本次已加入 ' + n + ' 筆。請把下一張條碼或 QR 碼放進白框' : '請把通知單條碼或 App 的 QR 碼放進白框內');
       scanLoop();
     }).catch(function (e) {
       var m = e && (e.name === 'NotAllowedError' || e.name === 'PermissionDeniedError') ? '沒有相機權限，請到瀏覽器設定允許使用相機' : e && e.name === 'NotFoundError' ? '找不到相機' : (e && e.message) || String(e);
@@ -986,9 +1092,61 @@ var UI = (function () {
   }
   function onScanned(raw) {
     if (scan.locked) return;
+    if (B.on) { batchScan(raw); return; }
     scan.locked = true; beep();
     stopScanner();
     handleCode(raw);
+  }
+
+  /* ---------- 整疊模式：相機一直開著，未繳的自動加入，有問題的停下來請抽出 ---------- */
+  var B = { on: false, pulled: 0, last: '', seen: 0 };
+  function openBatch() {
+    B.on = true; B.pulled = 0; B.last = ''; B.seen = 0;
+    openScanner();
+  }
+  function batchInfo() {
+    var c = S.cart, sum = c.reduce(function (a, x) { return a + x.amt; }, 0), selfN = c.filter(function (x) { return x.self; }).length;
+    $('batchInfo').innerHTML = '已加入 ' + c.length + ' 張・合計 ' + money(sum) + ' 元' + (selfN ? '・自往 ' + selfN : '') + (B.pulled ? '<span>・抽出 ' + B.pulled + '</span>' : '');
+  }
+  function batchAdd(p, self) {
+    var amt = self ? 0 : dueOf(p);
+    S.cart.push({ id: p.i, n: p.n, c: p.c, k: p.k, s: p.s, amt: amt, self: self || undefined });
+    saveCart(); renderCart(); batchInfo();
+    beep(1500);
+    scanStatus('✓ ' + p.n + '（' + (p.k || '') + '）' + (self ? '自往・繳回上聯' : money(amt) + ' 元'), false, true);
+  }
+  function batchStop(msg) {
+    scan.locked = true; B.pulled++;
+    beep(300); setTimeout(function () { beep(300); }, 180);
+    try { if (navigator.vibrate) navigator.vibrate([120, 80, 120]); } catch (e) { /* 略過 */ }
+    scanStatus(msg + '。請把這張抽出來另外放。', true);
+    $('btnBatchGo').hidden = false;
+    batchInfo();
+  }
+  function batchScan(raw) {
+    var m = String(raw || '').toUpperCase().replace(/\s+/g, '').match(CODE_IN);
+    var code = m ? m[0] : String(raw || '').slice(0, 40);
+    var now = Date.now();
+    /* 同一張還在框裡會一直被讀到：2 秒內同一個代碼不重算 */
+    if (code === B.last && now - B.seen < 2000) { B.seen = now; return; }
+    B.last = code; B.seen = now;
+    if (!m) { batchStop('看不懂這個條碼：' + code); return; }
+    var list = S.byCode[code] || [];
+    if (!list.length) { batchStop('名單查無 ' + code + '，請洽學務股'); return; }
+    var cand = list.filter(function (p) { return !inCart(p.i); });
+    for (var i = 0; i < cand.length; i++) {
+      var q = cand[i];
+      if (!q.x && dueOf(q) > 0) { batchAdd(q, false); return; }
+      if (needSelf(q)) { batchAdd(q, true); return; }
+    }
+    if (!cand.length) { beep(700); scanStatus(list[0].n + '：已經在清單裡（重複掃到，不會重算）'); return; }
+    var p = cand[0], st = S.state[p.i] || {}, why;
+    if (p.x) why = '已從名單移除，不能收';
+    else if (p.s === '自往' && !twoPart()) why = '自往，不用收款';
+    else if (p.s === '自往') why = '自往，上聯已經繳回過' + (st.bt ? '（' + String(st.bt).slice(5, 16) + '・' + (st.bop || '') + '）' : '');
+    else if (dueOf(p) === null) why = p.s + ' 還沒設定車資，請洽學務股';
+    else why = '已經繳過' + (st.t ? '（' + String(st.t).slice(5, 16) + '・' + (st.op || '') + '・' + (st.pp || '') + '）' : '');
+    batchStop(p.n + '：' + why);
   }
 
   function show(id) { $(id).hidden = false; }
@@ -1049,7 +1207,7 @@ var UI = (function () {
   function doLogout() {
     var n = myQueue().length;
     hide('menu');
-    var out = function () { S.pass = ''; S.cart = []; store.del(K.pass); showLogin(); };
+    var out = function () { S.pass = ''; S.cart = []; saveCart(); store.del(K.pass); showLogin(); };
     if (!n && !S.cart.length) { out(); return; }
     var stats = [];
     if (n) stats.push(['尚未送出', n + ' 筆', 'bad']);
@@ -1081,7 +1239,18 @@ var UI = (function () {
       $(id).addEventListener('blur', lookupAct);
     });
     $('btnScan').addEventListener('click', openScanner);
-    $('btnScanClose').addEventListener('click', function () { S.fromScanner = false; stopScanner(); });
+    $('btnScanClose').addEventListener('click', function () {
+      S.fromScanner = false; stopScanner();
+      if (B.on) { B.on = false; renderAll(); if (S.cart.length) toast('已暫停，清單會保留。要繼續就再按「整疊收款」'); }
+    });
+    $('btnBatch').addEventListener('click', openBatch);
+    $('btnBatchGo').addEventListener('click', function () { $('btnBatchGo').hidden = true; B.seen = Date.now(); scan.locked = false; scanStatus('請放下一張'); });
+    $('btnBatchDone').addEventListener('click', function () {
+      B.on = false; stopScanner(); renderAll();
+      if (S.cart.length) payCart(); else toast('清單是空的', 'warn');
+    });
+    $('netPill').addEventListener('click', function () { flushQueue().then(function () { return syncNow(true); }); });
+    $('banner').addEventListener('click', function (e) { if (e.target.closest('[data-sync]')) flushQueue().then(function () { return syncNow(true); }); });
     var inS = $('inSearch'), timer = 0;
     inS.addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(renderResults, 120); });
     inS.addEventListener('keydown', function (e) {
@@ -1096,13 +1265,14 @@ var UI = (function () {
     $('results').addEventListener('click', function (e) { var it = e.target.closest('[data-code]'); if (it) { S.fromScanner = false; openCard(it.getAttribute('data-code')); } });
     $('cardBody').addEventListener('click', function (e) {
       var a = e.target.closest('[data-add]'); if (a) { addToCart(a.getAttribute('data-add')); return; }
+      var sf = e.target.closest('[data-self]'); if (sf) { addSelf(sf.getAttribute('data-self')); return; }
       var r = e.target.closest('[data-refund]'); if (r) refund(r.getAttribute('data-refund'));
     });
     $('btnCardScan').addEventListener('click', function () { hide('cardOverlay'); openScanner(); });
-    $('cartList').addEventListener('click', function (e) { var x = e.target.closest('[data-rm]'); if (x) { S.cart.splice(Number(x.getAttribute('data-rm')), 1); renderAll(); } });
+    $('cartList').addEventListener('click', function (e) { var x = e.target.closest('[data-rm]'); if (x) { S.cart.splice(Number(x.getAttribute('data-rm')), 1); saveCart(); renderAll(); } });
     $('btnCartClear').addEventListener('click', function () {
-      UI.confirm({ title: '清空本次收款', text: '本次收款裡的 ' + S.cart.length + ' 筆都會移除（還沒收錢，不會留下紀錄）。', ok: '清空', tone: 'warn' })
-        .then(function (yes) { if (yes) { S.cart = []; renderAll(); } });
+      UI.confirm({ title: '清空本次收款', text: '本次收款裡的 ' + S.cart.length + ' 筆都會移除（還沒確認，不會留下紀錄）。', ok: '清空', tone: 'warn' })
+        .then(function (yes) { if (yes) { S.cart = []; saveCart(); renderAll(); } });
     });
     $('btnCartPay').addEventListener('click', payCart);
     $('btnDoneClose').addEventListener('click', function () { hide('doneOverlay'); S.fromScanner = false; $('inSearch').value = ''; renderResults(); });

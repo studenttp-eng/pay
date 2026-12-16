@@ -313,6 +313,9 @@ var NL = (function () {
   .ui-field input:focus, .ui-field textarea:focus { outline: 2px solid #44607b; border-color: transparent; }
   .ui-field .ui-hint { font-size: 12.5px; color: #58656f; margin-top: 3px; }
   .ui-field .ui-err { font-size: 13px; color: #9a3c42; margin-top: 3px; }
+  .ui-check { display: flex; align-items: center; gap: 10px; margin-top: 12px; padding: 10px 12px; border: 1px solid #cfd7df; border-radius: 10px; background: #fff; cursor: pointer; font-weight: 700; }
+  .ui-check input { width: 22px; height: 22px; flex: none; accent-color: #44607b; margin: 0; }
+  .ui-check.on { border-color: #44607b; background: #eef2f5; }
   .ui-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
   .ui-chip { border: 1px solid #cfd7df; background: #fff; border-radius: 999px; padding: 4px 12px; font: inherit; font-size: 14px; cursor: pointer; color: #2b3540; }
   .ui-chip.on { background: #44607b; border-color: #44607b; color: #fff; }
@@ -345,7 +348,8 @@ var NL = (function () {
 <script>
 /*
  * UI.confirm({ title, text 或 html, stats: [[名稱, 數字, 'bad']], note, ok, cancel, tone: 'primary'|'danger'|'warn'|'ok' }) → Promise<true/false>
- * UI.form({ ...同上, fields: [{ k, label, value, placeholder, hint, required, textarea, chips: [...] }], typeword: '清除' }) → Promise<{k: 值} 或 null>
+ * UI.form({ ...同上, fields: [{ k, label, value, placeholder, hint, required, textarea, chips: [...] } 或 { k, check: '勾選文字', required }], typeword: '清除' }) → Promise<{k: 值} 或 null>
+ *   勾選欄回傳 true/false；required 的勾選欄沒勾時主按鈕按不下去
  * UI.alert({ title, text, ok }) → Promise
  * UI.toast(文字, 'ok'|'err'|'warn'|'', 毫秒)：錯誤預設不會自己消失，要按 × 關掉
  */
@@ -389,6 +393,17 @@ var UI = (function () {
         if (o.typeword) fields.push({ k: '__type', label: '請輸入「' + o.typeword + '」確認', placeholder: o.typeword, required: true });
         var inputs = {};
         fields.forEach(function (f) {
+          if (f.check) {
+            var lab = el('label', 'ui-check');
+            var cb = el('input');
+            cb.type = 'checkbox';
+            lab.appendChild(cb);
+            lab.appendChild(document.createTextNode(f.check));
+            cb.addEventListener('change', function () { lab.classList.toggle('on', cb.checked); check(); });
+            inputs[f.k] = { f: f, cb: cb };
+            dlg.appendChild(lab);
+            return;
+          }
           var box = el('div', 'ui-field');
           var id = 'ui_' + Math.random().toString(36).slice(2, 8);
           box.innerHTML = '<label for="' + id + '">' + esc(f.label || '') + (f.required ? '' : '<span style="font-size:12px">（選填）</span>') + '</label>';
@@ -436,8 +451,9 @@ var UI = (function () {
         document.body.appendChild(mask);
 
         function check() {
-          if (!o.typeword) return;
-          bGo.disabled = inputs.__type.inp.value.trim() !== o.typeword;
+          var off = !!o.typeword && inputs.__type.inp.value.trim() !== o.typeword;
+          Object.keys(inputs).forEach(function (k) { var x = inputs[k]; if (x.cb && x.f.required && !x.cb.checked) off = true; });
+          bGo.disabled = off;
         }
         check();
 
@@ -455,7 +471,9 @@ var UI = (function () {
           if (kind === 'confirm') { close(true); return; }
           var out = {}, bad = null;
           Object.keys(inputs).forEach(function (k) {
-            var x = inputs[k], v = x.inp.value.trim();
+            var x = inputs[k];
+            if (x.cb) { if (x.f.required && !x.cb.checked) bad = bad || x.cb; out[k] = x.cb.checked; return; }
+            var v = x.inp.value.trim();
             if (x.f.required && !v) { x.err.textContent = k === '__type' ? '請輸入「' + o.typeword + '」' : '這一欄要填'; bad = bad || x.inp; }
             if (k !== '__type') out[k] = v;
           });
@@ -474,7 +492,8 @@ var UI = (function () {
         if (bNo) bNo.addEventListener('click', function () { close(kind === 'form' ? null : false); });
         mask.addEventListener('click', function (e) { if (e.target === mask && kind !== 'form' && !o.typeword) close(kind === 'alert'); });
 
-        var first = fields.length ? inputs[fields[0].k].inp : (o.tone === 'danger' && bNo ? bNo : bGo);
+        var firstIn = fields.filter(function (f) { return !f.check; })[0];
+        var first = firstIn ? inputs[firstIn.k].inp : (o.tone === 'danger' && bNo ? bNo : bGo);
         setTimeout(function () { try { first.focus(); if (first.select && first.value) first.select(); } catch (e) { /* 略過 */ } }, 30);
       });
     };
