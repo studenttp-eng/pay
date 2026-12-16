@@ -49,6 +49,11 @@
   .pvscale { transform-origin: top left; }
   .pvscale .nl-page { box-shadow: 0 2px 10px rgba(0,0,0,.25); }
   #fatal { position: fixed; left: 0; right: 0; top: 0; z-index: 99; background: var(--bad); color: #fff; padding: 10px 16px; }
+  .tgl { margin-left: 10px; height: 28px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line); background: #fff; font-size: 13px; color: var(--acc); font-weight: 600; }
+  .tgl[aria-expanded="true"] { background: var(--acc); border-color: var(--acc); color: #fff; }
+  tr.subrow td { background: #f3f6f8; font-size: 14px; padding-top: 6px; padding-bottom: 6px; }
+  tr.subrow td.subname { padding-left: 34px; }
+  tr.subrow .btn.sm { height: 30px; font-size: 13px; }
 </style>
 <!-- 通知單排版元件（後台與各區列印頁共用）。用 include('NoticeLib') 帶入 -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -590,9 +595,9 @@ function fatal(m) { var el = document.getElementById('fatal'); el.textContent = 
 
 var $ = function (id) { return document.getElementById(id); };
 var esc = NL.esc;
-var S = { code: '', pass: '', who: '', info: null, job: null, busy: false };
+var S = { code: '', pass: '', who: '', info: null, job: null, busy: false, open: {} };
 /* 這個列印頁的版本；後端回傳的應有版本不同時提醒（GitHub 的 print.html 沒更新） */
-var PAGE_VERSION = '0.8.0';
+var PAGE_VERSION = '0.9.1';
 
 var store = {
   get: function (k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } },
@@ -615,7 +620,7 @@ var API = '';
 var ACTIONS = {
   apiPrintInfo: function (a) { return { action: 'printInfo', act: a[0] }; },
   apiPrintLogin: function (a) { return { action: 'printLogin', act: a[0], pass: a[1] }; },
-  apiPrintData: function (a) { return { action: 'printData', act: a[0], pass: a[1], org: a[2], mode: a[3] }; },
+  apiPrintData: function (a) { return { action: 'printData', act: a[0], pass: a[1], org: a[2], mode: a[3], sub: a[4] }; },
   apiPrintFind: function (a) { return { action: 'printFind', act: a[0], pass: a[1], q: a[2] }; },
   apiPrintLog: function (a) { return { action: 'printLog', act: a[0], pass: a[1], who: a[2], org: a[3], ids: a[4] }; },
 };
@@ -683,22 +688,35 @@ function renderOrgs() {
   var orgs = S.info.orgs;
   if (!orgs.length) { $('orgTable').innerHTML = '<div class="box warn">這個活動還沒有名單。</div>'; return; }
   $('grpTitle').textContent = '選擇要列印的' + (S.info.group || '組');
+  var subLab = S.info.subLabel || '班級';
+  var cells = function (o, i, j) {
+    var todo = o.never + o.changed, sj = j === undefined ? '' : ' data-s="' + j + '"';
+    return '<td class="n">' + o.n + '</td><td class="n">' + (o.never ? '<span class="tag warn">' + o.never + '</span>' : '0') +
+      '</td><td class="n">' + (o.changed ? '<span class="tag warn">' + o.changed + '</span>' : '0') + '</td><td class="hint">' + esc(o.last ? o.last.slice(5, 16) : '—') + '</td>' +
+      '<td><div class="acts"><button class="btn sm primary" data-i="' + i + '"' + sj + ' data-m="changed"' + (todo ? '' : ' disabled') + '>只印新增／異動（' + todo + '）</button>' +
+      '<button class="btn sm" data-i="' + i + '"' + sj + ' data-m="all">全部列印（' + o.n + '）</button></div></td>';
+  };
   $('orgTable').innerHTML = '<table class="tb"><tr><th>' + esc(S.info.group || '組') + '</th><th class="n">人數</th><th class="n">沒印過</th><th class="n">有異動</th><th>上次列印</th><th></th></tr>' +
     orgs.map(function (o, i) {
-      var todo = o.never + o.changed;
-      return '<tr><td><b>' + esc(o.name) + '</b></td><td class="n">' + o.n + '</td><td class="n">' + (o.never ? '<span class="tag warn">' + o.never + '</span>' : '0') +
-        '</td><td class="n">' + (o.changed ? '<span class="tag warn">' + o.changed + '</span>' : '0') + '</td><td class="hint">' + esc(o.last ? o.last.slice(5, 16) : '—') + '</td>' +
-        '<td><div class="acts"><button class="btn sm primary" data-i="' + i + '" data-m="changed"' + (todo ? '' : ' disabled') + '>只印新增／異動（' + todo + '）</button>' +
-        '<button class="btn sm" data-i="' + i + '" data-m="all">全部列印（' + o.n + '）</button></div></td></tr>';
+      var subs = o.subs || [], open = !!S.open[o.name];
+      var tg = subs.length > 1 ? '<button class="tgl" data-t="' + i + '" aria-expanded="' + open + '">' + esc(subLab) + ' ' + subs.length + (open ? ' ▾' : ' ▸') + '</button>' : '';
+      var row = '<tr><td><b>' + esc(o.name) + '</b>' + tg + '</td>' + cells(o, i) + '</tr>';
+      if (open && subs.length > 1) row += subs.map(function (sb, j) { return '<tr class="subrow"><td class="subname">' + esc(sb.name) + '</td>' + cells(sb, i, j) + '</tr>'; }).join('');
+      return row;
     }).join('') + '</table>';
 }
 
 /* 先在畫面上把這一組標成剛印過，不必等後台 */
-function markPrinted(org) {
+function markPrinted(org, sub) {
   var p = function (n) { return ('0' + n).slice(-2); };
   var d = new Date();
   var now = d.getFullYear() + '/' + p(d.getMonth() + 1) + '/' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
-  S.info.orgs.forEach(function (o) { if (o.name === org) { o.never = 0; o.changed = 0; o.last = now; } });
+  var clear = function (x) { x.never = 0; x.changed = 0; x.last = now; };
+  S.info.orgs.forEach(function (o) {
+    if (o.name !== org) return;
+    if (!sub) { clear(o); (o.subs || []).forEach(clear); return; }
+    (o.subs || []).forEach(function (sb) { if (sb.name === sub) { o.never -= sb.never; o.changed -= sb.changed; clear(sb); o.last = now; } });
+  });
   renderOrgs();
 }
 
@@ -713,18 +731,19 @@ function fileTitle(org) {
   return [S.info.name, org, '錄取通知單'].join('_').replace(/[\\/:*?"<>|]+/g, ' ');
 }
 
-function prepare(org, mode) {
+function prepare(org, mode, sub) {
   if (S.busy) return;
   S.busy = true;
+  var scope = org + (sub ? '／' + sub : '');
   UI.toast('準備通知單中…', '', 15000);
-  call('apiPrintData', S.code, S.pass, org, mode).then(function (d) {
+  call('apiPrintData', S.code, S.pass, org, mode, sub || '').then(function (d) {
     if (!d.items.length) { UI.clearToasts(); msg('沒有需要印的'); return; }
     var datas = d.items.map(function (x) { return NL.merge(x.d, d.vars); });
     return NL.ready().then(function () {
       var L = NL.layout(d.tpl, datas, d.a4);
-      S.job = { title: fileTitle(org), org: org, ids: d.items.map(function (x) { return x.id; }), html: NL.pages(d.tpl, datas, L.per) };
+      S.job = { title: fileTitle(scope), org: scope, grp: { org: org, sub: sub || '' }, ids: d.items.map(function (x) { return x.id; }), html: NL.pages(d.tpl, datas, L.per) };
       var changed = d.items.filter(function (x) { return x.changed; }).length;
-      $('pvTitle').textContent = org + (mode === 'changed' ? '：新增／異動' : '：全部');
+      $('pvTitle').textContent = scope + (mode === 'changed' ? '：新增／異動' : '：全部');
       $('pvInfo').innerHTML = '共 <b>' + datas.length + '</b> 份，一張 A4 印 <b>' + L.per + '</b> 份，需要 <b>' + Math.ceil(datas.length / L.per) + '</b> 張紙。' +
         (changed ? '<br><span class="tag warn">其中 ' + changed + ' 份是異動後的新版，請收回舊單</span>' : '') +
         '<br>列印時請選 A4、邊界「無」、縮放 100%。下面是第一張的樣子。';
@@ -786,7 +805,7 @@ function printJob() {
   $('pv').hidden = true;
   S.job = null;
   call('apiPrintLog', S.code, S.pass, S.who, job.org, job.ids).then(function (r) {
-    markPrinted(job.org);
+    if (job.grp) markPrinted(job.grp.org, job.grp.sub);
     msg('已記錄列印 ' + r.logged + ' 份');
     NL.print(job.html, job.title);
     setTimeout(refresh, 1500);
@@ -798,9 +817,13 @@ $('btnLogin').addEventListener('click', login);
 $('inWho').addEventListener('keydown', function (e) { if (e.key === 'Enter') login(); });
 $('inPass').addEventListener('keydown', function (e) { if (e.key === 'Enter') login(); });
 $('orgTable').addEventListener('click', function (e) {
+  var t = e.target.closest('[data-t]');
+  if (t) { var on = S.info.orgs[Number(t.getAttribute('data-t'))].name; S.open[on] = !S.open[on]; renderOrgs(); return; }
   var b = e.target.closest('[data-i]');
   if (!b || b.disabled) return;
-  prepare(S.info.orgs[Number(b.getAttribute('data-i'))].name, b.getAttribute('data-m'));
+  var o = S.info.orgs[Number(b.getAttribute('data-i'))];
+  var j = b.getAttribute('data-s');
+  prepare(o.name, b.getAttribute('data-m'), j === null ? '' : (o.subs[Number(j)] || {}).name);
 });
 $('btnPvClose').addEventListener('click', function () { $('pv').hidden = true; S.job = null; });
 $('btnPvPrint').addEventListener('click', printJob);
