@@ -406,6 +406,7 @@ var UI = (function () {
         <input id="inApi" class="t" type="url" inputmode="url" autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec">
         <div class="hint">由學務股提供。用學務股給的收款連結打開，這一欄會自動填好。</div>
       </div>
+      <div id="loginActs" hidden></div>
       <label class="f" for="inAct">活動代碼</label>
       <input id="inAct" class="t" autocapitalize="characters" autocomplete="off" placeholder="例如 2027CL-V">
       <div id="actName" class="actname hint"></div>
@@ -427,11 +428,13 @@ var UI = (function () {
   <header class="top">
     <div class="row">
       <h1 id="hName">收款</h1>
+      <button id="btnAct" class="iconbtn" hidden>切換</button>
       <button id="netPill" class="pill btnlike" title="立即同步">同步中</button>
       <button id="btnDaily" class="iconbtn">日結</button>
       <button id="btnMenu" class="iconbtn" aria-label="選單">⋯</button>
     </div>
     <div id="menu" class="menu" hidden>
+      <button id="mAct">切換活動</button>
       <button id="mSync">立即同步</button>
       <button id="mPoint">切換收款點</button>
       <button id="mLink">複製收款連結</button>
@@ -500,6 +503,17 @@ var UI = (function () {
   </div>
 </div>
 
+<!-- 切換活動 -->
+<div id="actOverlay" class="overlay" hidden>
+  <div class="sheet">
+    <button class="close" data-close="actOverlay" aria-label="關閉">×</button>
+    <h3>切換活動</h3>
+    <p class="hint">這支手機（電腦）登入過的活動，點一下就換過去，不用再輸入通行碼。各活動的「本次收款」會分開保留。</p>
+    <div id="actList" class="list"></div>
+    <div class="actions"><button class="btn" id="btnActNew">＋ 登入其他活動</button></div>
+  </div>
+</div>
+
 <!-- 切換收款點 -->
 <div id="pointOverlay" class="overlay" hidden>
   <div class="sheet">
@@ -540,7 +554,7 @@ var UI = (function () {
 /* 錄取通知單｜手機收款（放在 GitHub Pages）
    後端是「錄取通知單作業系統」Apps Script 的公開部署；所有資料都經由它讀寫。 */
 (function () {
-  var VERSION = '0.7.0';
+  var VERSION = '0.8.0';
   var TZ = 'Asia/Taipei';
   var CODE_IN = /TW\d{8}/i;
 
@@ -554,7 +568,7 @@ var UI = (function () {
     set: function (k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* 空間不足或無痕模式 */ } },
     del: function (k) { try { localStorage.removeItem(k); } catch (e) { /* 略過 */ } },
   };
-  var K = { api: 'np1:api', act: 'np1:act', op: 'np1:op', point: 'np1:point', pass: 'np1:pass', device: 'np1:device', queue: 'np1:queue', recent: 'np1:recent', mode: 'np1:scanmode' };
+  var K = { api: 'np1:api', act: 'np1:act', op: 'np1:op', point: 'np1:point', pass: 'np1:pass', device: 'np1:device', queue: 'np1:queue', recent: 'np1:recent', mode: 'np1:scanmode', logins: 'np1:logins' };
   function dataKey() { return 'np1:data:' + hash(S.api + '|' + S.act); }
 
   var S = {
@@ -597,6 +611,68 @@ var UI = (function () {
     for (var i = 0; i < 3; i++) { var d = (Number(x[i]) || 0) - (Number(y[i]) || 0); if (d) return d; }
     return 0;
   }
+  /* ---------- 登入過的活動（同一支手機可以有好幾個，快速切換） ---------- */
+  function lkey(api, act) { return hash(api + '|' + act); }
+  function getLogins() { var l = store.get(K.logins, []); return Array.isArray(l) ? l : []; }
+  function passOf(api, act) { return store.get('np1:pass:' + lkey(api, act), ''); }
+  function addLogin(api, act, name, pass) {
+    store.set('np1:pass:' + lkey(api, act), pass);
+    var l = getLogins().filter(function (x) { return !(x.api === api && x.act === act); });
+    l.unshift({ api: api, act: act, name: name || act, ts: Date.now() });
+    store.set(K.logins, l.slice(0, 8));
+  }
+  function removeLogin(api, act) {
+    store.del('np1:pass:' + lkey(api, act));
+    store.set(K.logins, getLogins().filter(function (x) { return !(x.api === api && x.act === act); }));
+  }
+  function otherLogins() { return getLogins().filter(function (x) { return x.api === S.api && x.act !== S.act && passOf(x.api, x.act); }); }
+  /* 這個學代在其他已登入的活動裡有沒有 */
+  function otherActFor(code) {
+    var l = otherLogins();
+    for (var i = 0; i < l.length; i++) {
+      var d = store.get('np1:data:' + lkey(l[i].api, l[i].act), null);
+      if (d && (d.people || []).some(function (p) { return p.c === code; })) return l[i];
+    }
+    return null;
+  }
+  function queueOf(api, act) { return S.queue.filter(function (q) { return q.api === api && q.act === act; }).length; }
+
+  function switchAct(act) {
+    var to = getLogins().filter(function (x) { return x.api === S.api && x.act === act; })[0];
+    if (!to) return Promise.resolve(false);
+    if (scan.on) { B.on = false; stopScanner(); }
+    ['cardOverlay', 'doneOverlay', 'dailyOverlay', 'pointOverlay', 'actOverlay', 'menu'].forEach(hide);
+    S.act = act; S.pass = passOf(S.api, act);
+    S.people = []; S.state = {}; S.byId = {}; S.byCode = {}; S.ver = ''; S.cart = []; S.cfg = null; S.vers = null;
+    store.set(K.act, act);
+    try { var u = new URL(location.href); u.searchParams.set('a', act); history.replaceState(null, '', u.toString()); } catch (e) { /* 略過 */ }
+    $('inSearch').value = '';
+    var cached = loadCache();
+    if (cached) { showMain(); }
+    return callApi(cached ? 'sync' : 'login', { ver: S.ver }).then(function (d) {
+      if (!d.ok) { if (d.code === 'ENDED') clearAct(S.api, act); removeLogin(S.api, act); forceLogin(d.error); return false; }
+      if (d.vers) S.vers = d.vers;
+      if (!d.light) applyData(d); else { S.lastSync = hhmm(Date.now()); S.syncTs = Date.now(); }
+      if (!cached) showMain();
+      renderAll();
+      toast('已切換到「' + ((S.cfg && S.cfg.name) || act) + '」');
+      return true;
+    }, function () {
+      if (!cached) { toast('沒有網路，而且這支手機還沒有「' + to.name + '」的名單，暫時不能切換', 'err'); return false; }
+      S.online = false; renderAll(); toast('已切換到「' + to.name + '」（離線，用手機上的名單）', 'warn'); return true;
+    });
+  }
+  function openActs() {
+    hide('menu');
+    var l = getLogins().filter(function (x) { return x.api === S.api && passOf(x.api, x.act); });
+    $('actList').innerHTML = l.map(function (x) {
+      var cur = x.act === S.act, q = queueOf(x.api, x.act), cart = (store.get('np1:cart:' + lkey(x.api, x.act), []) || []).length;
+      return '<button class="item" data-act="' + esc(x.act) + '"' + (cur ? ' disabled' : '') + '><div class="main"><div class="nm">' + esc(x.name) + '</div>' +
+        '<div class="meta">' + esc(x.act) + (cart ? '・本次收款 ' + cart + ' 筆' : '') + (q ? '・待送 ' + q : '') + '</div></div>' + (cur ? '<span class="tag ok">使用中</span>' : '<span class="tag wait">切換</span>') + '</button>';
+    }).join('');
+    show('actOverlay');
+  }
+
   /* 清掉手機上這個活動的名單和紀錄（登出、活動已結束時） */
   function clearAct(api, act, keepQueue) {
     var k = hash(api + '|' + act);
@@ -700,10 +776,18 @@ var UI = (function () {
 
   var flushing = false;
   function flushQueue() {
-    var q = myQueue()[0];
+    /* 先送目前活動的，再送其他已登入活動的（切換活動後，之前的待送也會送出） */
+    var q = myQueue()[0] || S.queue.filter(function (x) { return x.api === S.api && passOf(x.api, x.act); })[0];
     if (flushing || !S.pass || !q) return Promise.resolve();
     flushing = true;
-    return callApi('pay', { items: q.items.map(function (it) { return { uid: it.uid, id: it.id, ts: q.ts, self: it.self ? 1 : 0 }; }), batch: q.batch, rep: q.rep || '', op: q.op, point: q.point }).then(function (d) {
+    var here = q.act === S.act;
+    return callApi('pay', { act: q.act, pass: here ? S.pass : passOf(q.api, q.act), items: q.items.map(function (it) { return { uid: it.uid, id: it.id, ts: q.ts, self: it.self ? 1 : 0 }; }), batch: q.batch, rep: q.rep || '', op: q.op, point: q.point }).then(function (d) {
+      if (!here) {
+        /* 其他活動：只記結果，那個活動的名單狀態等切回去時同步 */
+        if (d.ok) { (d.results || []).forEach(function (r) { updateRecent(r.uid, { st: r.status === 'ok' ? 'ok' : r.status === 'already' ? 'already' : 'fail', msg: r.msg || '' }); }); removeQueue(q.qid); }
+        else if (d.code !== 'BUSY') { q.items.forEach(function (it) { updateRecent(it.uid, { st: 'fail', msg: d.error }); }); removeQueue(q.qid); toast('「' + q.act + '」的收款沒有成功：' + d.error, 'err'); }
+        return;
+      }
       S.online = true;
       if (!d.ok) {
         if (d.code === 'BUSY') return;
@@ -760,6 +844,13 @@ var UI = (function () {
     var r = search(raw);
     if (r.exact) {
       if (r.list.length) { openCard(r.code); return; }
+      var other = otherActFor(r.code);
+      if (other) {
+        beep(700);
+        UI.confirm({ title: '這是另一個活動的單', html: '<p>' + esc(r.code) + ' 在「<b>' + esc(other.name) + '</b>」的名單裡，不在目前的「' + esc((S.cfg && S.cfg.name) || S.act) + '」。</p>', ok: '切換到「' + other.name + '」', cancel: '先不要' })
+          .then(function (yes) { if (yes) switchAct(other.act).then(function (ok) { if (ok && S.byCode[r.code]) openCard(r.code); }); });
+        return;
+      }
       $('inSearch').value = r.code; renderResults(); beep(400); toast('名單查無 ' + r.code + '，請洽學務股', 'err'); return;
     }
     toast('看不懂這個條碼：' + String(raw).slice(0, 40), 'err');
@@ -780,6 +871,7 @@ var UI = (function () {
     $('hName').textContent = (S.cfg && S.cfg.name) || '收款';
     document.title = ((S.cfg && S.cfg.name) || '') + '｜收款';
     $('sPoint').textContent = S.point; $('sOp').textContent = S.op;
+    $('btnAct').hidden = !otherLogins().length;
     var bus = 0, paid = 0;
     S.people.forEach(function (p) { if (p.x || !p.f) return; bus++; if (dueOf(p) === 0) paid++; });
     $('sCount').textContent = '搭車 ' + bus + ' 人・已繳 ' + paid;
@@ -1262,7 +1354,11 @@ var UI = (function () {
     B.last = code; B.seen = now;
     if (!m) { batchStop('看不懂這個條碼：' + code); return; }
     var list = S.byCode[code] || [];
-    if (!list.length) { batchStop('名單查無 ' + code + '，請洽學務股'); return; }
+    if (!list.length) {
+      var other = otherActFor(code);
+      batchStop(other ? '這張是「' + other.name + '」的單，不是這個活動' : '名單查無 ' + code + '，請洽學務股');
+      return;
+    }
     var cand = list.filter(function (p) { return !inCart(p.i); });
     for (var i = 0; i < cand.length; i++) {
       var q = cand[i];
@@ -1299,9 +1395,16 @@ var UI = (function () {
       $('inPoint').innerHTML = '<option value="">請選收款點</option>' + d.points.map(function (p) { return '<option' + (p === keep ? ' selected' : '') + '>' + esc(p) + '</option>'; }).join('');
     }, function (e) { el.innerHTML = '<span style="color:var(--bad)">' + esc(e.message) + '</span>'; });
   }
+  function renderLoginActs() {
+    var l = getLogins().filter(function (x) { return x.api === S.api && (S.adding || x.act !== S.act) && passOf(x.api, x.act); });
+    var box = $('loginActs');
+    box.hidden = !l.length || !S.op || !S.point;
+    box.innerHTML = l.length ? '<div class="hint" style="margin-bottom:6px">這支手機已登入的活動，點一下直接進入：</div>' + l.map(function (x) { return '<button class="btn block" style="margin-bottom:6px" data-act="' + esc(x.act) + '">' + esc(x.name) + '</button>'; }).join('') + '<div class="hint" style="margin:10px 0 0">或登入其他活動：</div>' : '';
+  }
   function showLogin(msg) {
     $('viewMain').hidden = true; $('viewLogin').hidden = false;
-    $('inApi').value = S.api || ''; $('inAct').value = S.act || ''; $('inOp').value = S.op || ''; $('inPass').value = '';
+    $('inApi').value = S.api || ''; $('inAct').value = S.adding ? '' : (S.act || ''); $('inOp').value = S.op || ''; $('inPass').value = '';
+    renderLoginActs();
     $('apiField').hidden = !!(S.api && validApi(S.api) && new URLSearchParams(location.search).get('api'));
     var m = $('loginMsg'); if (msg) { m.textContent = msg; m.hidden = false; } else m.hidden = true;
     lookupAct();
@@ -1311,7 +1414,7 @@ var UI = (function () {
     renderAll();
     setTimeout(function () { getDetector().catch(function () { /* 開相機時會再試一次 */ }); }, 1500);
   }
-  function forceLogin(msg) { S.pass = ''; store.del(K.pass); ['cardOverlay', 'doneOverlay', 'dailyOverlay', 'pointOverlay'].forEach(hide); stopScanner(); showLogin(msg || '請重新登入'); }
+  function forceLogin(msg) { removeLogin(S.api, S.act); S.pass = ''; store.del(K.pass); ['cardOverlay', 'doneOverlay', 'dailyOverlay', 'pointOverlay'].forEach(hide); stopScanner(); showLogin(msg || '請重新登入'); }
   function doLogin() {
     var api = $('inApi').value.trim(), act = $('inAct').value.trim().toUpperCase(), op = $('inOp').value.trim(), point = $('inPoint').value, pass = $('inPass').value.trim();
     var m = $('loginMsg'); m.hidden = true;
@@ -1328,7 +1431,10 @@ var UI = (function () {
     callApi('login', {}).then(function (d) {
       if (!d.ok) { S.pass = ''; if (d.code === 'ENDED') { clearAct(api, act); fail(d.error + '（手機上的名單已清除）'); return; } fail(d.error); return; }
       if (d.vers) S.vers = d.vers;
-      store.set(K.api, api); store.set(K.act, act); store.set(K.op, op); store.set(K.point, point); store.set(K.pass, pass);
+      store.set(K.api, api); store.set(K.act, act); store.set(K.op, op); store.set(K.point, point);
+      addLogin(api, act, d.cfg && d.cfg.name, pass);
+      S.adding = false;
+      try { var u = new URL(location.href); u.searchParams.set('a', act); history.replaceState(null, '', u.toString()); } catch (e) { /* 略過 */ }
       applyData(d);
       showMain();
       flushQueue();
@@ -1338,7 +1444,13 @@ var UI = (function () {
   function doLogout() {
     var n = myQueue().length;
     hide('menu');
-    var out = function () { clearAct(S.api, S.act, true); S.pass = ''; store.del(K.pass); showLogin(); toast('已登出，手機上的名單已清除'); };
+    var out = function () {
+      var was = (S.cfg && S.cfg.name) || S.act;
+      clearAct(S.api, S.act, true); removeLogin(S.api, S.act); S.pass = ''; store.del(K.pass);
+      var next = otherLogins()[0];
+      if (next) { switchAct(next.act).then(function () { toast('已登出「' + was + '」，換到「' + next.name + '」'); }); return; }
+      showLogin(); toast('已登出，手機上的名單已清除');
+    };
     if (!n && !S.cart.length) { out(); return; }
     var stats = [];
     if (n) stats.push(['尚未送出', n + ' 筆', 'bad']);
@@ -1429,6 +1541,11 @@ var UI = (function () {
     });
     $('mLink').addEventListener('click', copyLink);
     $('mLogout').addEventListener('click', doLogout);
+    $('mAct').addEventListener('click', openActs);
+    $('btnAct').addEventListener('click', openActs);
+    $('actList').addEventListener('click', function (e) { var b = e.target.closest('[data-act]'); if (b && !b.disabled) switchAct(b.getAttribute('data-act')); });
+    $('btnActNew').addEventListener('click', function () { hide('actOverlay'); if (scan.on) { B.on = false; stopScanner(); } S.adding = true; showLogin(); });
+    $('loginActs').addEventListener('click', function (e) { var b = e.target.closest('[data-act]'); if (b) { S.adding = false; switchAct(b.getAttribute('data-act')); } });
   }
 
   function init() {
@@ -1446,7 +1563,9 @@ var UI = (function () {
     S.api = validApi(qApi) ? qApi : savedApi;
     S.act = qAct || savedAct;
     S.op = store.get(K.op, ''); S.point = store.get(K.point, '');
-    S.pass = S.api === savedApi && S.act === savedAct ? store.get(K.pass, '') : '';
+    var legacy = store.get(K.pass, '');
+    if (legacy && savedApi && savedAct && !passOf(savedApi, savedAct)) { addLogin(savedApi, savedAct, savedAct, legacy); }
+    S.pass = passOf(S.api, S.act);
     S.queue = store.get(K.queue, []); S.recent = store.get(K.recent, []);
     purgeOld();
     bindUI();
