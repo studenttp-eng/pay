@@ -591,6 +591,8 @@ function fatal(m) { var el = document.getElementById('fatal'); el.textContent = 
 var $ = function (id) { return document.getElementById(id); };
 var esc = NL.esc;
 var S = { code: '', pass: '', who: '', info: null, job: null, busy: false };
+/* 這個列印頁的版本；後端回傳的應有版本不同時提醒（GitHub 的 print.html 沒更新） */
+var PAGE_VERSION = '0.8.0';
 
 var store = {
   get: function (k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } },
@@ -670,6 +672,7 @@ function lookupName() {
 
 function showMain() {
   var d = S.info;
+  if (d.printVer && d.printVer !== PAGE_VERSION) UI.toast('列印頁不是最新版（目前 v' + PAGE_VERSION + '，應為 v' + d.printVer + '）。請關掉網頁重開；還是一樣，請通知學務股更新列印頁。', 'err');
   $('vLogin').hidden = true; $('vMain').hidden = false;
   $('hName').textContent = d.name + '｜各區列印';
   $('hSub').innerHTML = esc(d.code) + (S.who ? '・列印人：' + esc(S.who) : '') + (d.status === '演練' ? '　<span class="tag drill">演練中</span>' : '');

@@ -526,7 +526,7 @@ var UI = (function () {
 /* 錄取通知單｜手機收款（放在 GitHub Pages）
    後端是「錄取通知單作業系統」Apps Script 的公開部署；所有資料都經由它讀寫。 */
 (function () {
-  var VERSION = '0.5.0';
+  var VERSION = '0.6.0';
   var TZ = 'Asia/Taipei';
   var CODE_IN = /TW\d{8}/i;
 
@@ -576,8 +576,35 @@ var UI = (function () {
   }
 
   /* ---------- 後端 ---------- */
+  function devType() { var u = navigator.userAgent || ''; return /iPhone|iPad/.test(u) ? 'iPhone' : /Android/.test(u) ? 'Android' : '電腦'; }
+  /* 版本比較：a 比 b 舊回傳負數 */
+  function cmpVer(a, b) {
+    var x = String(a || '').split('.'), y = String(b || '').split('.');
+    for (var i = 0; i < 3; i++) { var d = (Number(x[i]) || 0) - (Number(y[i]) || 0); if (d) return d; }
+    return 0;
+  }
+  /* 清掉手機上這個活動的名單和紀錄（登出、活動已結束時） */
+  function clearAct(api, act, keepQueue) {
+    var k = hash(api + '|' + act);
+    store.del('np1:data:' + k); store.del('np1:cart:' + k);
+    S.recent = S.recent.filter(function (r) { return !(r.api === api && r.act === act); }); saveRecent();
+    if (!keepQueue) { S.queue = S.queue.filter(function (q) { return !(q.api === api && q.act === act); }); saveQueue(); }
+    if (S.api === api && S.act === act) { S.people = []; S.state = {}; S.byId = {}; S.byCode = {}; S.ver = ''; S.cart = []; S.cfg = null; }
+  }
+  /* 30 天沒用的活動資料自動清掉 */
+  function purgeOld() {
+    var limit = Date.now() - 30 * 86400000;
+    try {
+      Object.keys(localStorage).forEach(function (k) {
+        if (k.indexOf('np1:data:') !== 0) return;
+        var d = store.get(k, null);
+        if (!d || !d.syncTs || d.syncTs < limit) { store.del(k); store.del('np1:cart:' + k.slice(9)); }
+      });
+    } catch (e) { /* 略過 */ }
+    S.recent = S.recent.filter(function (r) { return r.ts > limit; }); saveRecent();
+  }
   function callApi(action, payload, timeoutMs, api) {
-    var body = { action: action, act: S.act, pass: S.pass, op: S.op, point: S.point, device: S.device };
+    var body = { action: action, act: S.act, pass: S.pass, op: S.op, point: S.point, device: S.device, v: VERSION, ua: devType(), pend: S.api ? myQueue().length : 0 };
     if (payload) Object.keys(payload).forEach(function (k) { body[k] = payload[k]; });
     var ctrl = window.AbortController ? new AbortController() : null;
     var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, timeoutMs || 25000);
@@ -641,8 +668,13 @@ var UI = (function () {
     if (S.syncing || !S.pass) return Promise.resolve();
     S.syncing = true; renderStatus();
     return callApi('sync', { ver: S.ver }).then(function (d) {
-      if (!d.ok) { if (d.code === 'AUTH' || d.code === 'ENDED' || d.code === 'NO_ACT') { forceLogin(d.error); return; } toast(d.error, 'err'); return; }
+      if (!d.ok) {
+        if (d.code === 'ENDED') { clearAct(S.api, S.act); forceLogin(d.error + '（手機上的名單已清除）'); return; }
+        if (d.code === 'AUTH' || d.code === 'NO_ACT') { forceLogin(d.error); return; }
+        toast(d.error, 'err'); return;
+      }
       S.online = true;
+      if (d.vers) S.vers = d.vers;
       if (d.light) { S.lastSync = hhmm(Date.now()); S.syncTs = Date.now(); var dc = store.get(dataKey(), null); if (dc) { dc.lastSync = S.lastSync; dc.syncTs = S.syncTs; store.set(dataKey(), dc); } renderStatus(); renderHeader(); if (manual) toast('已是最新'); return; }
       applyData(d);
       if (manual) toast('已同步');
@@ -738,6 +770,8 @@ var UI = (function () {
     S.people.forEach(function (p) { if (p.x || !p.f) return; bus++; if (dueOf(p) === 0) paid++; });
     $('sCount').textContent = '搭車 ' + bus + ' 人・已繳 ' + paid;
     var b = '';
+    if (S.vers && S.vers.page && cmpVer(VERSION, S.vers.page) < 0) b += '<div class="banner err">收款頁不是最新版（目前 v' + esc(VERSION) + '，應為 v' + esc(S.vers.page) + '）。請關掉網頁重開；還是一樣，請通知學務股更新收款頁。</div>';
+    else if (S.vers && S.vers.page && cmpVer(VERSION, S.vers.page) > 0) b += '<div class="banner err">系統後端還沒更新（收款頁 v' + esc(VERSION) + '，後端配合 v' + esc(S.vers.page) + '）。請通知學務股更新部署。</div>';
     if (S.cfg && S.cfg.status === '演練') b += '<div class="banner warn">演練中：收的款正式上線前會清除</div>';
     /* 開櫃前要同步：上次同步不是今天，或超過 30 分鐘，就提醒 */
     var stale = !S.syncTs || Date.now() - S.syncTs > 30 * 60000 || parts(new Date(S.syncTs)).day !== parts(new Date()).day;
@@ -1196,7 +1230,8 @@ var UI = (function () {
     S.api = api; S.act = act; S.op = op; S.point = point; S.pass = pass;
     if (prev !== api + '|' + act) { S.people = []; S.state = {}; S.ver = ''; S.cart = []; loadCache(); }
     callApi('login', {}).then(function (d) {
-      if (!d.ok) { S.pass = ''; fail(d.error); return; }
+      if (!d.ok) { S.pass = ''; if (d.code === 'ENDED') { clearAct(api, act); fail(d.error + '（手機上的名單已清除）'); return; } fail(d.error); return; }
+      if (d.vers) S.vers = d.vers;
       store.set(K.api, api); store.set(K.act, act); store.set(K.op, op); store.set(K.point, point); store.set(K.pass, pass);
       applyData(d);
       showMain();
@@ -1207,7 +1242,7 @@ var UI = (function () {
   function doLogout() {
     var n = myQueue().length;
     hide('menu');
-    var out = function () { S.pass = ''; S.cart = []; saveCart(); store.del(K.pass); showLogin(); };
+    var out = function () { clearAct(S.api, S.act, true); S.pass = ''; store.del(K.pass); showLogin(); toast('已登出，手機上的名單已清除'); };
     if (!n && !S.cart.length) { out(); return; }
     var stats = [];
     if (n) stats.push(['尚未送出', n + ' 筆', 'bad']);
@@ -1315,6 +1350,7 @@ var UI = (function () {
     S.op = store.get(K.op, ''); S.point = store.get(K.point, '');
     S.pass = S.api === savedApi && S.act === savedAct ? store.get(K.pass, '') : '';
     S.queue = store.get(K.queue, []); S.recent = store.get(K.recent, []);
+    purgeOld();
     bindUI();
     if (S.api && S.act && S.op && S.point && S.pass && loadCache()) {
       showMain();
