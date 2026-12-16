@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<title>錄取通知單｜各區列印</title>
 <style>
   :root {
     --bg: #e6eaee; --card: #f7f9fa; --ink: #2b3540; --mute: #58656f; --line: #cfd7df; --soft: #e9eef3;
@@ -226,13 +227,23 @@ var NL = (function () {
   }
 
   /* 列印：等字型載入好再印，印完收起來 */
-  function print(html) {
+  /* title：存成 PDF 時的檔名（列印期間暫時換掉網頁標題，印完換回來） */
+  function print(html, title) {
     var root = document.getElementById('nlPrint');
     if (!root) { root = document.createElement('div'); root.id = 'nlPrint'; document.body.appendChild(root); }
     root.innerHTML = html;
+    var keep = document.title;
     var go = function () {
       document.body.classList.add('nl-printing');
-      var off = function () { document.body.classList.remove('nl-printing'); window.removeEventListener('afterprint', off); };
+      if (title) document.title = title;
+      var done = false;
+      var off = function () {
+        if (done) return;
+        done = true;
+        document.body.classList.remove('nl-printing');
+        document.title = keep;
+        window.removeEventListener('afterprint', off);
+      };
       window.addEventListener('afterprint', off);
       window.print();
       setTimeout(off, 1500);
@@ -286,7 +297,8 @@ var NL = (function () {
     <label class="f" for="inCode">活動代碼</label><input id="inCode" class="t" autocapitalize="characters" autocomplete="off" placeholder="例如 2027CL-V">
     <div id="actName" class="hint" style="margin-top:6px;min-height:22px"></div>
     <label class="f" for="inPass">列印碼</label><input id="inPass" class="t" type="password" autocomplete="off">
-    <label class="f" for="inWho">列印人姓名</label><input id="inWho" class="t" maxlength="30" placeholder="會記在列印紀錄">
+    <label class="f" for="inWho">列印人姓名（選填）</label><input id="inWho" class="t" maxlength="30" placeholder="例如：三峽淨智 王小明">
+    <div class="hint" style="margin-top:4px">只記在系統的列印紀錄，方便之後查詢是誰印的；<b>不會印在通知單上</b>。</div>
     <div style="margin-top:16px"><button id="btnLogin" class="btn primary">登入</button></div>
     <div id="loginMsg" class="box err" hidden></div>
   </section>
@@ -373,7 +385,6 @@ function login() {
   var code = $('inCode').value.trim().toUpperCase(), pass = $('inPass').value.trim(), who = $('inWho').value.trim();
   var m = $('loginMsg'); m.hidden = true;
   if (!code || !pass) { m.textContent = '請填活動代碼和列印碼'; m.hidden = false; return; }
-  if (!who) { m.textContent = '請填列印人姓名'; m.hidden = false; return; }
   S.busy = true; $('btnLogin').disabled = true; $('btnLogin').textContent = '登入中…';
   call('apiPrintLogin', code, pass).then(function (d) {
     S.code = code; S.pass = pass; S.who = who; S.info = d;
@@ -405,7 +416,7 @@ function showMain() {
   var d = S.info;
   $('vLogin').hidden = true; $('vMain').hidden = false;
   $('hName').textContent = d.name + '｜各區列印';
-  $('hSub').innerHTML = esc(d.code) + '・列印人：' + esc(S.who) + (d.status === '演練' ? '　<span class="tag drill">演練中</span>' : '');
+  $('hSub').innerHTML = esc(d.code) + (S.who ? '・列印人：' + esc(S.who) : '') + (d.status === '演練' ? '　<span class="tag drill">演練中</span>' : '');
   renderOrgs();
 }
 
@@ -438,6 +449,11 @@ function refresh() {
 }
 
 /* ---------- 列印 ---------- */
+/* 存成 PDF 時的檔名（瀏覽器用網頁標題當檔名）：活動名稱_組別_錄取通知單 */
+function fileTitle(org) {
+  return [S.info.name, org, '錄取通知單'].join('_').replace(/[\\/:*?"<>|]+/g, ' ');
+}
+
 function prepare(org, mode) {
   if (S.busy) return;
   S.busy = true;
@@ -447,7 +463,7 @@ function prepare(org, mode) {
     var datas = d.items.map(function (x) { return NL.merge(x.d, d.vars); });
     return NL.ready().then(function () {
       var L = NL.layout(d.tpl, datas, d.a4);
-      S.job = { org: org, ids: d.items.map(function (x) { return x.id; }), html: NL.pages(d.tpl, datas, L.per) };
+      S.job = { title: fileTitle(org), org: org, ids: d.items.map(function (x) { return x.id; }), html: NL.pages(d.tpl, datas, L.per) };
       var changed = d.items.filter(function (x) { return x.changed; }).length;
       $('pvTitle').textContent = org + (mode === 'changed' ? '：新增／異動' : '：全部');
       $('pvInfo').innerHTML = '共 <b>' + datas.length + '</b> 份，一張 A4 印 <b>' + L.per + '</b> 份，需要 <b>' + Math.ceil(datas.length / L.per) + '</b> 張紙。' +
@@ -474,7 +490,7 @@ function printJob() {
   call('apiPrintLog', S.code, S.pass, S.who, job.org, job.ids).then(function (r) {
     markPrinted(job.org);
     msg('已記錄列印 ' + r.logged + ' 份');
-    NL.print(job.html);
+    NL.print(job.html, job.title);
     setTimeout(refresh, 1500);
   }).catch(function (e) { msg('列印紀錄沒有存到，請再按一次列印：' + e.message, true); });
 }
