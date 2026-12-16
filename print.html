@@ -306,6 +306,15 @@ var NL = (function () {
 
   <section id="vMain" hidden>
     <div class="card">
+      <h2>單人補印</h2>
+      <p class="hint">通知單弄丟、印壞了，或要補印給某一個人時用。輸入姓名（打部分也可以）、學員代碼或報到序號，所有組別一起找。</p>
+      <div class="row" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <input id="inQ" class="t" style="max-width:320px" maxlength="30" placeholder="例：王小明、TW00086410、北 1230-152">
+        <button class="btn primary" id="btnFind">查詢</button>
+      </div>
+      <div id="found"></div>
+    </div>
+    <div class="card">
       <h2 id="grpTitle">選擇要列印的組</h2>
       <p class="hint">「沒印過」是還沒列印過的人；「有異動」是印過之後學務股又改過資料（例如搭車點）的人，請印新版給他並收回舊單。按「只印新增／異動」就只印這兩種。</p>
       <div id="orgTable"></div>
@@ -360,6 +369,7 @@ var ACTIONS = {
   apiPrintInfo: function (a) { return { action: 'printInfo', act: a[0] }; },
   apiPrintLogin: function (a) { return { action: 'printLogin', act: a[0], pass: a[1] }; },
   apiPrintData: function (a) { return { action: 'printData', act: a[0], pass: a[1], org: a[2], mode: a[3] }; },
+  apiPrintFind: function (a) { return { action: 'printFind', act: a[0], pass: a[1], q: a[2] }; },
   apiPrintLog: function (a) { return { action: 'printLog', act: a[0], pass: a[1], who: a[2], org: a[3], ids: a[4] }; },
 };
 function validApi(u) { return /^https:\/\/script\.google\.com\/(macros|a\/macros\/[^/]+)\/s\/[A-Za-z0-9_-]+\/(exec|dev)$/.test(String(u || '').trim()); }
@@ -483,6 +493,45 @@ function prepare(org, mode) {
   }).catch(function (e) { msg(e.message, true); }).then(function () { S.busy = false; });
 }
 
+/* ---------- 單人補印 ---------- */
+var FOUND = null;
+function findPerson() {
+  if (S.busy) return;
+  var q = $('inQ').value.trim();
+  if (!q) { msg('請輸入姓名、學員代碼或報到序號', true); return; }
+  S.busy = true; $('btnFind').disabled = true; $('btnFind').textContent = '查詢中…';
+  call('apiPrintFind', S.code, S.pass, q).then(function (d) {
+    FOUND = d;
+    $('found').innerHTML = d.items.length ? '<div style="overflow-x:auto;margin-top:10px"><table class="tb"><tr><th>姓名</th><th>學員代碼</th><th>報到序號</th><th>' + esc(d.group) + '</th><th>搭車點</th><th>上次列印</th><th></th></tr>' +
+      d.items.map(function (x, i) {
+        return '<tr><td><b>' + esc(x.d['姓名']) + '</b></td><td>' + esc(x.d['學員代碼']) + '</td><td>' + esc(x.d['報到序號'] || '') + '</td><td>' + esc(x.d[d.group] || '') + '</td><td>' + esc(x.d['搭車點']) +
+          '</td><td class="hint">' + esc(x.printed ? x.printed.slice(5, 16) : '沒印過') + '</td><td><button class="btn sm primary" data-one="' + i + '">印這一份</button></td></tr>';
+      }).join('') + '</table></div>' + (d.total > d.items.length ? '<p class="hint">共 ' + d.total + ' 人符合，只列出前 ' + d.items.length + ' 位，請輸入完整姓名或學員代碼。</p>' : '')
+      : '<div class="box warn">找不到符合的人。請確認字有沒有打錯；已取消報名的人不能印，請洽學務股。</div>';
+  }).catch(function (e) { FOUND = null; $('found').innerHTML = '<div class="box err">' + esc(e.message) + '</div>'; })
+    .then(function () { S.busy = false; $('btnFind').disabled = false; $('btnFind').textContent = '查詢'; });
+}
+
+function prepareOne(i) {
+  var x = FOUND && FOUND.items[i];
+  if (!x) return;
+  var data = NL.merge(x.d, FOUND.vars);
+  var html = NL.pages(FOUND.tpl, [data], 1);
+  S.job = { title: fileTitle(x.d['姓名']), org: '單人補印：' + x.d['姓名'], ids: [x.id], html: html };
+  $('pvTitle').textContent = '單人補印：' + x.d['姓名'];
+  $('pvInfo').innerHTML = '一份，一張 A4。' + (x.printed ? '<br><span class="tag warn">這個人之前印過（' + esc(x.printed.slice(5, 16)) + '），補印後請收回舊單</span>' : '') +
+    '<br>列印時請選 A4、邊界「無」、縮放 100%。';
+  NL.ready().then(function () {
+    var box = $('pvPage');
+    box.innerHTML = html;
+    $('pv').hidden = false;
+    var w = box.parentNode.clientWidth - 24;
+    var sc = Math.min(1, w / (210 * 96 / 25.4));
+    box.style.transform = 'scale(' + sc + ')';
+    box.parentNode.style.height = (297 * 96 / 25.4 * sc + 24) + 'px';
+  });
+}
+
 function printJob() {
   var job = S.job;
   if (!job) return;
@@ -507,6 +556,12 @@ $('orgTable').addEventListener('click', function (e) {
 });
 $('btnPvClose').addEventListener('click', function () { $('pv').hidden = true; S.job = null; });
 $('btnPvPrint').addEventListener('click', printJob);
+$('btnFind').addEventListener('click', findPerson);
+$('inQ').addEventListener('keydown', function (e) { if (e.key === 'Enter') findPerson(); });
+$('found').addEventListener('click', function (e) {
+  var b = e.target.closest('[data-one]');
+  if (b) prepareOne(Number(b.getAttribute('data-one')));
+});
 $('btnRefresh').addEventListener('click', function () { refresh().then(function () { msg('已更新'); }); });
 $('btnLogout').addEventListener('click', function () { sess.del(); S.pass = ''; S.info = null; $('vMain').hidden = true; $('vLogin').hidden = false; $('inPass').value = ''; $('hName').textContent = '錄取通知單｜各區列印'; $('hSub').textContent = '請輸入活動代碼和列印碼'; });
 
