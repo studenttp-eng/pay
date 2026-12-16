@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --bg: #e6eaee; --card: #f7f9fa; --ink: #2b3540; --mute: #58656f; --line: #cfd7df; --soft: #e9eef3;
+    --acc: #44607b; --onacc: #ffffff; --ok: #336549; --warn: #785513; --bad: #9a3c42;
+    --ok-bg: #dce4e1; --warn-bg: #e5e2da; --bad-bg: #eadfe0;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink); font-size: 16px; line-height: 1.55;
+    font-family: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif; }
+  button, input, select { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  [hidden] { display: none !important; }
+  header.top { background: var(--acc); color: var(--onacc); padding: 12px 20px; }
+  header.top h1 { margin: 0; font-size: 18px; }
+  header.top .sub { font-size: 13px; opacity: .9; }
+  main { max-width: 980px; margin: 0 auto; padding: 18px 16px 60px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; margin-bottom: 16px; }
+  .card h2 { margin: 0 0 10px; font-size: 17px; }
+  .hint { color: var(--mute); font-size: 13px; }
+  label.f { display: block; font-size: 14px; color: var(--mute); margin: 12px 0 4px; }
+  input.t { width: 100%; max-width: 360px; height: 44px; border: 1px solid var(--line); border-radius: 8px; padding: 0 12px; background: #fff; }
+  input.t:focus { outline: 2px solid var(--acc); border-color: transparent; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; height: 40px; padding: 0 16px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); font-weight: 600; white-space: nowrap; }
+  .btn:hover { background: var(--soft); }
+  .btn.primary { background: var(--acc); border-color: var(--acc); color: var(--onacc); }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .btn.sm { height: 32px; padding: 0 10px; font-size: 14px; }
+  .box { border-radius: 10px; padding: 10px 12px; margin: 10px 0; }
+  .box.err { background: var(--bad-bg); color: var(--bad); }
+  .box.warn { background: var(--warn-bg); color: var(--warn); }
+  table.tb { border-collapse: collapse; width: 100%; background: #fff; }
+  table.tb th, table.tb td { padding: 8px 9px; border-bottom: 1px solid var(--line); text-align: left; font-size: 15px; vertical-align: middle; }
+  table.tb th { background: var(--soft); font-weight: 600; }
+  table.tb td.n, table.tb th.n { text-align: right; font-variant-numeric: tabular-nums; }
+  .tag { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 999px; font-weight: 600; }
+  .tag.warn { background: var(--warn-bg); color: var(--warn); }
+  .tag.ok { background: var(--ok-bg); color: var(--ok); }
+  .tag.drill { background: var(--warn-bg); color: var(--warn); }
+  .acts { display: flex; gap: 6px; flex-wrap: wrap; }
+  .overlay { position: fixed; inset: 0; z-index: 20; background: rgba(43,53,64,.6); display: flex; align-items: flex-start; justify-content: center; overflow: auto; padding: 24px 12px; }
+  .sheet { background: var(--card); border-radius: 14px; padding: 16px 18px; width: min(900px, 100%); }
+  .pvbox { background: #9aa6b1; border-radius: 10px; padding: 12px; overflow: hidden; margin: 10px 0; }
+  .pvscale { transform-origin: top left; }
+  .pvscale .nl-page { box-shadow: 0 2px 10px rgba(0,0,0,.25); }
+  #msg { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 50; max-width: 92%; padding: 10px 16px; border-radius: 10px; background: var(--ink); color: #fff; }
+  #msg.err { background: var(--bad); }
+  #fatal { position: fixed; left: 0; right: 0; top: 0; z-index: 99; background: var(--bad); color: #fff; padding: 10px 16px; }
+</style>
+<!-- 通知單排版元件（後台與各區列印頁共用）。用 include('NoticeLib') 帶入 -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Iansui&family=Noto+Sans+TC:wght@400;700&display=swap">
+<style>
+  .nl-page { width: 210mm; height: 297mm; padding: 10mm 12mm; box-sizing: border-box; background: #fff; color: #000; overflow: hidden; display: flex; flex-direction: column; }
+  .nl-slot { overflow: hidden; }
+  .nl-page.two .nl-slot { height: 134.5mm; }
+  .nl-cut { height: 8mm; flex: none; display: flex; align-items: center; gap: 3mm; font: 8pt sans-serif; color: #555; }
+  .nl-cut::before, .nl-cut::after { content: ""; flex: 1; border-top: 1px dashed #777; }
+  .nl-notice { line-height: 1.6; }
+  .nl-notice b { font-weight: 700; }
+  .nl-notice red, .nl-notice .nl-red { color: #c00000; }
+  .nl-title { text-align: center; font-size: 1.6em; font-weight: 700; letter-spacing: .05em; }
+  .nl-sub { text-align: center; font-size: 1.25em; font-weight: 700; margin-top: .5mm; }
+  .nl-person { display: flex; justify-content: space-between; align-items: center; gap: 4mm; border-top: 1.2px solid #000; border-bottom: 1.2px solid #000; padding: 2mm 0; margin: 2.5mm 0 2.5mm; }
+  .nl-fields { flex: 1; min-width: 0; }
+  .nl-bc { flex: none; width: 56mm; text-align: center; }
+  .nl-bc svg { width: 54mm; height: 12mm; display: block; margin: 0 auto; }
+  .nl-bc .nl-code { font: 10pt monospace; letter-spacing: 2px; margin-top: .5mm; }
+  .nl-notice p { margin: 0; white-space: pre-wrap; }
+  .nl-sign { text-align: right; margin-top: 3mm; }
+  .nl-miss { background: #fde2e2; color: #a00; border-radius: 2px; padding: 0 2px; }
+  .nl-measure { position: absolute; left: -10000px; top: 0; width: 186mm; visibility: hidden; }
+  #nlPrint { display: none; }
+  @media print {
+    @page { size: A4; margin: 0; }
+    html, body { background: #fff !important; margin: 0 !important; padding: 0 !important; }
+    body.nl-printing > *:not(#nlPrint) { display: none !important; }
+    body.nl-printing #nlPrint { display: block !important; }
+    #nlPrint .nl-page { break-after: page; page-break-after: always; }
+    #nlPrint .nl-page:last-child { break-after: auto; page-break-after: auto; }
+  }
+</style>
+<script>
+/* 通知單排版：NL.render 產生一份通知單，NL.layout 決定一張 A4 印幾份，NL.print 列印 */
+var NL = (function () {
+  var SLOT_MM = 134.5;
+  var PX_PER_MM = 96 / 25.4;
+  var FONT = {
+    '芫荽': "'Iansui', 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', serif",
+    '思源黑體': "'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif",
+  };
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  /* 先跳脫，再放行 <b> <u> <red>，最後代入欄位（欄位內容不會被當成標記） */
+  function rich(text, data, preview) {
+    var t = esc(text).replace(/&lt;(\/?)(b|u|red)&gt;/g, '<$1$2>');
+    return t.replace(/\{\{\s*([^}]+?)\s*\}\}/g, function (all, k) {
+      if (data && Object.prototype.hasOwnProperty.call(data, k)) return esc(data[k]);
+      return preview ? '<span class="nl-miss">{{' + esc(k) + '}}</span>' : '';
+    });
+  }
+
+  function lines(text, data, preview) {
+    if (!String(text || '').trim()) return '';
+    return String(text).split('\n').map(function (ln) {
+      return '<p>' + (ln.trim() ? rich(ln, data, preview) : '&nbsp;') + '</p>';
+    }).join('');
+  }
+
+  function keysOf(tpl) {
+    var out = [];
+    ['標題', '副標題', '個人資料', '內文', '落款'].forEach(function (k) {
+      String(tpl[k] || '').replace(/\{\{\s*([^}]+?)\s*\}\}/g, function (a, f) { if (out.indexOf(f) < 0) out.push(f); return a; });
+    });
+    return out;
+  }
+
+  /* 一份通知單；data＝這個人的欄位加上活動設定欄位 */
+  function render(tpl, data, preview) {
+    var code = data['學員代碼'] || '';
+    var size = Number(tpl['字級']) || 10.5;
+    return '<div class="nl-notice" style="font-family:' + esc(FONT[tpl['字型']] || FONT['芫荽']) + ';font-size:' + size + 'pt">' +
+      (tpl['標題'] ? '<div class="nl-title">' + rich(tpl['標題'], data, preview) + '</div>' : '') +
+      (tpl['副標題'] ? '<div class="nl-sub">' + rich(tpl['副標題'], data, preview) + '</div>' : '') +
+      '<div class="nl-person"><div class="nl-fields">' + lines(tpl['個人資料'], data, preview) + '</div>' +
+      (code ? '<div class="nl-bc">' + code128(code) + '<div class="nl-code">' + esc(code) + '</div></div>' : '') + '</div>' +
+      '<div class="nl-body">' + lines(tpl['內文'], data, preview) + '</div>' +
+      (String(tpl['落款'] || '').trim() ? '<div class="nl-sign">' + lines(tpl['落款'], data, preview) + '</div>' : '') +
+      '</div>';
+  }
+
+  function merge(item, vars) {
+    var d = {};
+    Object.keys(vars || {}).forEach(function (k) { d[k] = vars[k]; });
+    Object.keys(item || {}).forEach(function (k) { d[k] = item[k]; });
+    return d;
+  }
+
+  /* 量通知單高度（mm），取樣最多 30 份取最高 */
+  function measure(tpl, datas) {
+    var box = document.createElement('div');
+    box.className = 'nl-measure';
+    document.body.appendChild(box);
+    var max = 0;
+    var step = Math.max(1, Math.floor(datas.length / 30));
+    for (var i = 0, n = 0; i < datas.length && n < 30; i += step, n++) {
+      box.innerHTML = render(tpl, datas[i], false);
+      max = Math.max(max, box.firstChild.getBoundingClientRect().height / PX_PER_MM);
+    }
+    if (!datas.length) { box.innerHTML = render(tpl, {}, false); max = box.firstChild.getBoundingClientRect().height / PX_PER_MM; }
+    document.body.removeChild(box);
+    return Math.ceil(max);
+  }
+
+  /* 決定一張 A4 印幾份：mode＝自動／一張一份／一張兩份 */
+  function layout(tpl, datas, mode) {
+    var h = measure(tpl, datas);
+    var fits = h <= SLOT_MM;
+    var per = mode === '一張一份' ? 1 : mode === '一張兩份' ? 2 : (fits ? 2 : 1);
+    return { per: per, heightMm: h, slotMm: SLOT_MM, fits: fits, overflow: per === 2 && !fits, tooTall: h > 277 };
+  }
+
+  function pages(tpl, datas, per) {
+    var html = '';
+    for (var i = 0; i < datas.length; i += per) {
+      if (per === 2) {
+        html += '<div class="nl-page two"><div class="nl-slot">' + render(tpl, datas[i], false) + '</div>' +
+          (datas[i + 1] ? '<div class="nl-cut">裁切線</div><div class="nl-slot">' + render(tpl, datas[i + 1], false) + '</div>' : '') + '</div>';
+      } else {
+        html += '<div class="nl-page"><div class="nl-slot">' + render(tpl, datas[i], false) + '</div></div>';
+      }
+    }
+    return html;
+  }
+
+  /* 列印：等字型載入好再印，印完收起來 */
+  function print(html) {
+    var root = document.getElementById('nlPrint');
+    if (!root) { root = document.createElement('div'); root.id = 'nlPrint'; document.body.appendChild(root); }
+    root.innerHTML = html;
+    var go = function () {
+      document.body.classList.add('nl-printing');
+      var off = function () { document.body.classList.remove('nl-printing'); window.removeEventListener('afterprint', off); };
+      window.addEventListener('afterprint', off);
+      window.print();
+      setTimeout(off, 1500);
+    };
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { setTimeout(go, 50); });
+    else setTimeout(go, 300);
+  }
+
+  function ready() {
+    return document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve();
+  }
+
+  /* Code 128（B 字集），輸出 SVG */
+  var C128 = ['212222', '222122', '222221', '121223', '121322', '131222', '122213', '122312', '132212', '221213', '221312', '231212', '112232', '122132', '122231', '113222', '123122', '123221', '223211', '221132', '221231', '213212', '223112', '312131', '311222', '321122', '321221', '312212', '322112', '322211', '212123', '212321', '232121', '111323', '131123', '131321', '112313', '132113', '132311', '211313', '231113', '231311', '112133', '112331', '132131', '113123', '113321', '133121', '313121', '211331', '231131', '213113', '213311', '213131', '311123', '311321', '331121', '312113', '312311', '332111', '314111', '221411', '431111', '111224', '111422', '121124', '121421', '141122', '141221', '112214', '112412', '122114', '122411', '142112', '142211', '241211', '221114', '413111', '241112', '134111', '111242', '121142', '121241', '114212', '124112', '124211', '411212', '421112', '421211', '212141', '214121', '412121', '111143', '111341', '131141', '114113', '114311', '411113', '411311', '113141', '114131', '311141', '411131', '211412', '211214', '211232', '2331112'];
+  function code128(text) {
+    text = String(text || '');
+    var codes = [104], sum = 104;
+    for (var i = 0; i < text.length && i < 40; i++) {
+      var v = text.charCodeAt(i) - 32;
+      if (v < 0 || v > 94) v = 0;
+      codes.push(v); sum += v * (i + 1);
+    }
+    codes.push(sum % 103); codes.push(106);
+    var x = 10, rects = '';
+    codes.forEach(function (c) {
+      var p = C128[c];
+      for (var j = 0; j < p.length; j++) {
+        var w = +p[j];
+        if (j % 2 === 0) rects += '<rect x="' + x + '" y="0" width="' + w + '" height="40"/>';
+        x += w;
+      }
+    });
+    x += 10;
+    return '<svg viewBox="0 0 ' + x + ' 40" preserveAspectRatio="none" shape-rendering="crispEdges">' + rects + '</svg>';
+  }
+
+  return { render: render, merge: merge, layout: layout, pages: pages, print: print, ready: ready, keysOf: keysOf, esc: esc, SLOT_MM: SLOT_MM };
+})();
+</script>
+
+</head>
+<body>
+<div id="fatal" hidden></div>
+<header class="top">
+  <h1 id="hName">錄取通知單｜各區列印</h1>
+  <div class="sub" id="hSub">請輸入活動代碼和列印碼</div>
+</header>
+<main>
+  <section id="vLogin" class="card">
+    <h2>登入</h2>
+    <label class="f" for="inCode">活動代碼</label><input id="inCode" class="t" autocapitalize="characters" autocomplete="off" placeholder="例如 2027CL-V">
+    <div id="actName" class="hint" style="margin-top:6px;min-height:22px"></div>
+    <label class="f" for="inPass">列印碼</label><input id="inPass" class="t" type="password" autocomplete="off">
+    <label class="f" for="inWho">列印人姓名</label><input id="inWho" class="t" maxlength="30" placeholder="會記在列印紀錄">
+    <div style="margin-top:16px"><button id="btnLogin" class="btn primary">登入</button></div>
+    <div id="loginMsg" class="box err" hidden></div>
+  </section>
+
+  <section id="vMain" hidden>
+    <div class="card">
+      <h2 id="grpTitle">選擇要列印的組</h2>
+      <p class="hint">「沒印過」是還沒列印過的人；「有異動」是印過之後學務股又改過資料（例如搭車點）的人，請印新版給他並收回舊單。按「只印新增／異動」就只印這兩種。</p>
+      <div id="orgTable"></div>
+      <div class="row" style="margin-top:12px"><button class="btn" id="btnRefresh">重新整理</button> <button class="btn" id="btnLogout">登出</button></div>
+    </div>
+  </section>
+</main>
+
+<div id="pv" class="overlay" hidden>
+  <div class="sheet">
+    <h2 id="pvTitle" style="margin:0 0 6px"></h2>
+    <div id="pvInfo" class="hint"></div>
+    <div class="pvbox"><div class="pvscale" id="pvPage"></div></div>
+    <div class="acts" style="justify-content:flex-end">
+      <button class="btn" id="btnPvClose">取消</button>
+      <button class="btn primary" id="btnPvPrint">列印</button>
+    </div>
+  </div>
+</div>
+<div id="msg" hidden></div>
+
+<script>
+'use strict';
+window.addEventListener('error', function (e) { fatal('程式錯誤：' + (e.message || e)); });
+window.addEventListener('unhandledrejection', function (e) { var r = e.reason; fatal('程式錯誤：' + ((r && r.message) || r)); });
+function fatal(m) { var el = document.getElementById('fatal'); el.textContent = m + '（請重新整理頁面）'; el.hidden = false; }
+
+var $ = function (id) { return document.getElementById(id); };
+var esc = NL.esc;
+var S = { code: '', pass: '', who: '', info: null, job: null, busy: false };
+
+var store = {
+  get: function (k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } },
+  set: function (k, v) { try { localStorage.setItem(k, v); } catch (e) { /* 無痕模式存不了也沒關係 */ } },
+};
+/* 登入狀態只存在這個分頁：重新整理不用再登入，關掉分頁就要重新登入 */
+var sess = {
+  get: function () { try { return JSON.parse(sessionStorage.getItem('np:login') || 'null'); } catch (e) { return null; } },
+  set: function (v) { try { sessionStorage.setItem('np:login', JSON.stringify(v)); } catch (e) { /* 存不了就每次登入 */ } },
+  del: function () { try { sessionStorage.removeItem('np:login'); } catch (e) { /* 略過 */ } },
+};
+
+var msgTimer = 0;
+function msg(t, err) {
+  var el = $('msg'); el.textContent = t; el.className = err ? 'err' : ''; el.hidden = false;
+  clearTimeout(msgTimer); msgTimer = setTimeout(function () { el.hidden = true; }, err ? 8000 : 3500);
+}
+
+/* 後端：「錄取通知單作業系統」Apps Script 的公開部署（網址由連結的 ?api= 帶入） */
+var API = '';
+var ACTIONS = {
+  apiPrintInfo: function (a) { return { action: 'printInfo', act: a[0] }; },
+  apiPrintLogin: function (a) { return { action: 'printLogin', act: a[0], pass: a[1] }; },
+  apiPrintData: function (a) { return { action: 'printData', act: a[0], pass: a[1], org: a[2], mode: a[3] }; },
+  apiPrintLog: function (a) { return { action: 'printLog', act: a[0], pass: a[1], who: a[2], org: a[3], ids: a[4] }; },
+};
+function validApi(u) { return /^https:\/\/script\.google\.com\/(macros|a\/macros\/[^/]+)\/s\/[A-Za-z0-9_-]+\/(exec|dev)$/.test(String(u || '').trim()); }
+function call(fn) {
+  var args = Array.prototype.slice.call(arguments, 1);
+  if (!API) return Promise.reject(new Error('缺少系統網址，請用學務股給的列印連結打開'));
+  var ctrl = window.AbortController ? new AbortController() : null;
+  var slow = setTimeout(function () { msg('伺服器回應較慢，請稍候…', true); }, 20000);
+  var stop = setTimeout(function () { if (ctrl) ctrl.abort(); }, 60000);
+  return fetch(API, { method: 'POST', redirect: 'follow', body: JSON.stringify(ACTIONS[fn](args)), headers: { 'Content-Type': 'text/plain;charset=utf-8' }, signal: ctrl ? ctrl.signal : undefined })
+    .then(function (res) { return res.text(); }, function (e) { throw new Error(e && e.name === 'AbortError' ? '連線逾時，請再試一次' : '網路連線失敗，請確認網路'); })
+    .then(function (text) {
+      clearTimeout(slow); clearTimeout(stop);
+      var d;
+      try { d = JSON.parse(text); } catch (e) { throw new Error('伺服器回應的不是資料，請確認列印連結是否完整'); }
+      if (!d || !d.ok) throw new Error((d && d.error) || '未知的錯誤');
+      return d;
+    }, function (e) { clearTimeout(slow); clearTimeout(stop); throw e; });
+}
+
+/* ---------- 登入 ---------- */
+function login() {
+  if (S.busy) return;
+  var code = $('inCode').value.trim().toUpperCase(), pass = $('inPass').value.trim(), who = $('inWho').value.trim();
+  var m = $('loginMsg'); m.hidden = true;
+  if (!code || !pass) { m.textContent = '請填活動代碼和列印碼'; m.hidden = false; return; }
+  if (!who) { m.textContent = '請填列印人姓名'; m.hidden = false; return; }
+  S.busy = true; $('btnLogin').disabled = true; $('btnLogin').textContent = '登入中…';
+  call('apiPrintLogin', code, pass).then(function (d) {
+    S.code = code; S.pass = pass; S.who = who; S.info = d;
+    store.set('np:code', code); store.set('np:who', who);
+    sess.set({ code: code, pass: pass, who: who });
+    showMain();
+  }).catch(function (e) { m.textContent = e.message; m.hidden = false; })
+    .then(function () { S.busy = false; $('btnLogin').disabled = false; $('btnLogin').textContent = '登入'; });
+}
+
+var nameTimer = 0, nameAsked = '';
+function lookupName() {
+  var code = $('inCode').value.trim().toUpperCase();
+  var el = $('actName');
+  if (!code) { el.textContent = ''; return; }
+  if (code === nameAsked) return;
+  nameAsked = code;
+  el.textContent = '查詢中…';
+  call('apiPrintInfo', code).then(function (d) {
+    if ($('inCode').value.trim().toUpperCase() !== code) return;
+    el.innerHTML = '活動：<b style="color:var(--ink)">' + esc(d.name) + '</b>' + (d.status === '演練' ? '　<span class="tag drill">演練中</span>' : '');
+  }).catch(function (e) {
+    if ($('inCode').value.trim().toUpperCase() !== code) return;
+    el.innerHTML = '<span style="color:var(--bad)">' + esc(e.message) + '</span>';
+  });
+}
+
+function showMain() {
+  var d = S.info;
+  $('vLogin').hidden = true; $('vMain').hidden = false;
+  $('hName').textContent = d.name + '｜各區列印';
+  $('hSub').innerHTML = esc(d.code) + '・列印人：' + esc(S.who) + (d.status === '演練' ? '　<span class="tag drill">演練中</span>' : '');
+  renderOrgs();
+}
+
+function renderOrgs() {
+  var orgs = S.info.orgs;
+  if (!orgs.length) { $('orgTable').innerHTML = '<div class="box warn">這個活動還沒有名單。</div>'; return; }
+  $('grpTitle').textContent = '選擇要列印的' + (S.info.group || '組');
+  $('orgTable').innerHTML = '<table class="tb"><tr><th>' + esc(S.info.group || '組') + '</th><th class="n">人數</th><th class="n">沒印過</th><th class="n">有異動</th><th>上次列印</th><th></th></tr>' +
+    orgs.map(function (o, i) {
+      var todo = o.never + o.changed;
+      return '<tr><td><b>' + esc(o.name) + '</b></td><td class="n">' + o.n + '</td><td class="n">' + (o.never ? '<span class="tag warn">' + o.never + '</span>' : '0') +
+        '</td><td class="n">' + (o.changed ? '<span class="tag warn">' + o.changed + '</span>' : '0') + '</td><td class="hint">' + esc(o.last ? o.last.slice(5, 16) : '—') + '</td>' +
+        '<td><div class="acts"><button class="btn sm primary" data-i="' + i + '" data-m="changed"' + (todo ? '' : ' disabled') + '>只印新增／異動（' + todo + '）</button>' +
+        '<button class="btn sm" data-i="' + i + '" data-m="all">全部列印（' + o.n + '）</button></div></td></tr>';
+    }).join('') + '</table>';
+}
+
+/* 先在畫面上把這一組標成剛印過，不必等後台 */
+function markPrinted(org) {
+  var p = function (n) { return ('0' + n).slice(-2); };
+  var d = new Date();
+  var now = d.getFullYear() + '/' + p(d.getMonth() + 1) + '/' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+  S.info.orgs.forEach(function (o) { if (o.name === org) { o.never = 0; o.changed = 0; o.last = now; } });
+  renderOrgs();
+}
+
+function refresh() {
+  return call('apiPrintLogin', S.code, S.pass).then(function (d) { S.info = d; renderOrgs(); })
+    .catch(function (e) { msg(e.message, true); });
+}
+
+/* ---------- 列印 ---------- */
+function prepare(org, mode) {
+  if (S.busy) return;
+  S.busy = true;
+  msg('準備通知單中…');
+  call('apiPrintData', S.code, S.pass, org, mode).then(function (d) {
+    if (!d.items.length) { msg('沒有需要印的'); return; }
+    var datas = d.items.map(function (x) { return NL.merge(x.d, d.vars); });
+    return NL.ready().then(function () {
+      var L = NL.layout(d.tpl, datas, d.a4);
+      S.job = { org: org, ids: d.items.map(function (x) { return x.id; }), html: NL.pages(d.tpl, datas, L.per) };
+      var changed = d.items.filter(function (x) { return x.changed; }).length;
+      $('pvTitle').textContent = org + (mode === 'changed' ? '：新增／異動' : '：全部');
+      $('pvInfo').innerHTML = '共 <b>' + datas.length + '</b> 份，一張 A4 印 <b>' + L.per + '</b> 份，需要 <b>' + Math.ceil(datas.length / L.per) + '</b> 張紙。' +
+        (changed ? '<br><span class="tag warn">其中 ' + changed + ' 份是異動後的新版，請收回舊單</span>' : '') +
+        '<br>列印時請選 A4、邊界「無」、縮放 100%。下面是第一張的樣子。';
+      var first = NL.pages(d.tpl, datas.slice(0, L.per), L.per);
+      var box = $('pvPage');
+      box.innerHTML = first;
+      $('pv').hidden = false;
+      $('msg').hidden = true;
+      var w = box.parentNode.clientWidth - 24;
+      var sc = Math.min(1, w / (210 * 96 / 25.4));
+      box.style.transform = 'scale(' + sc + ')';
+      box.parentNode.style.height = (297 * 96 / 25.4 * sc + 24) + 'px';
+    });
+  }).catch(function (e) { msg(e.message, true); }).then(function () { S.busy = false; });
+}
+
+function printJob() {
+  var job = S.job;
+  if (!job) return;
+  $('pv').hidden = true;
+  S.job = null;
+  call('apiPrintLog', S.code, S.pass, S.who, job.org, job.ids).then(function (r) {
+    markPrinted(job.org);
+    msg('已記錄列印 ' + r.logged + ' 份');
+    NL.print(job.html);
+    setTimeout(refresh, 1500);
+  }).catch(function (e) { msg('列印紀錄沒有存到，請再按一次列印：' + e.message, true); });
+}
+
+/* ---------- 啟動 ---------- */
+$('btnLogin').addEventListener('click', login);
+$('inWho').addEventListener('keydown', function (e) { if (e.key === 'Enter') login(); });
+$('inPass').addEventListener('keydown', function (e) { if (e.key === 'Enter') login(); });
+$('orgTable').addEventListener('click', function (e) {
+  var b = e.target.closest('[data-i]');
+  if (!b || b.disabled) return;
+  prepare(S.info.orgs[Number(b.getAttribute('data-i'))].name, b.getAttribute('data-m'));
+});
+$('btnPvClose').addEventListener('click', function () { $('pv').hidden = true; S.job = null; });
+$('btnPvPrint').addEventListener('click', printJob);
+$('btnRefresh').addEventListener('click', function () { refresh().then(function () { msg('已更新'); }); });
+$('btnLogout').addEventListener('click', function () { sess.del(); S.pass = ''; S.info = null; $('vMain').hidden = true; $('vLogin').hidden = false; $('inPass').value = ''; $('hName').textContent = '錄取通知單｜各區列印'; $('hSub').textContent = '請輸入活動代碼和列印碼'; });
+
+$('inCode').addEventListener('input', function () { clearTimeout(nameTimer); nameTimer = setTimeout(lookupName, 500); });
+$('inCode').addEventListener('blur', lookupName);
+window.addEventListener('afterprint', function () { if (S.pass) setTimeout(refresh, 300); });
+
+function start(a) {
+  var saved = sess.get();
+  if (saved && saved.code && saved.pass && (!a || a === saved.code)) {
+    $('inCode').value = saved.code; $('inPass').value = saved.pass; $('inWho').value = saved.who || '';
+    lookupName();
+    login();
+    return;
+  }
+  $('inCode').value = a || store.get('np:code');
+  $('inWho').value = store.get('np:who');
+  lookupName();
+  ($('inCode').value ? $('inPass') : $('inCode')).focus();
+}
+(function () {
+  var qs = new URLSearchParams(location.search);
+  var qApi = (qs.get('api') || '').trim();
+  var saved = store.get('np:api');
+  API = validApi(qApi) ? qApi : (validApi(saved) ? saved : '');
+  if (API) store.set('np:api', API);
+  else { $('loginMsg').textContent = '缺少系統網址，請用學務股給的列印連結打開這個頁面。'; $('loginMsg').hidden = false; }
+  var a = (qs.get('a') || '').trim();
+  start(a ? a.toUpperCase() : '');
+})();
+</script>
+</body>
+</html>
