@@ -73,6 +73,16 @@
   .nl-notice p { margin: 0; white-space: pre-wrap; }
   .nl-sign { text-align: right; margin-top: 3mm; }
   .nl-miss { background: #fde2e2; color: #a00; border-radius: 2px; padding: 0 2px; }
+  /* 上下聯繳費式 */
+  .nl-hrow { display: flex; align-items: baseline; gap: 3mm; flex-wrap: wrap; margin-bottom: 1mm; }
+  .nl-lab { border: 1.3px solid #000; padding: 0 1.5mm; font-weight: 700; font-size: 1.15em; }
+  .nl-htitle { font-weight: 700; font-size: 1.3em; }
+  .nl-person.plain { border: 0; padding: 0; margin: 1mm 0; }
+  .nl-two .nl-fields p { line-height: 1.75; }
+  .nl-sign2 { text-align: right; margin-top: 3mm; }
+  .nl-cut2 { display: flex; align-items: center; gap: 3mm; font-size: 8.5pt; margin: 5mm 0 5mm; white-space: nowrap; }
+  .nl-cut2::before, .nl-cut2::after { content: ""; flex: 1; border-top: 1.2px dashed #000; }
+  .nl-fee { margin-top: 6mm; padding-left: 50%; min-height: 22mm; font-weight: 700; }
   .nl-measure { position: absolute; left: -10000px; top: 0; width: 186mm; visibility: hidden; }
   #nlPrint { display: none; }
   @media print {
@@ -116,16 +126,49 @@ var NL = (function () {
     }).join('');
   }
 
+  var ONE = ['標題', '副標題', '個人資料', '內文', '落款'];
+  var TWO = ['上聯標籤', '上聯標題', '上聯個人資料', '上聯內文', '簽名', '撕線文字', '下聯標籤', '下聯標題', '下聯說明', '下聯個人資料', '下聯內文', '收費章標題'];
+  function isTwo(tpl) { return tpl['版面'] === '上下聯繳費式'; }
+
   function keysOf(tpl) {
     var out = [];
-    ['標題', '副標題', '個人資料', '內文', '落款'].forEach(function (k) {
+    (isTwo(tpl) ? TWO : ONE).forEach(function (k) {
       String(tpl[k] || '').replace(/\{\{\s*([^}]+?)\s*\}\}/g, function (a, f) { if (out.indexOf(f) < 0) out.push(f); return a; });
     });
     return out;
   }
 
+  function barcode(code) {
+    return code ? '<div class="nl-bc">' + code128(code) + '<div class="nl-code">' + esc(code) + '</div></div>' : '';
+  }
+
+  /* 上下聯繳費式：上聯（報名回函，交淨智留存）＋撕線＋下聯（錄取通知單兼車票），兩聯都有條碼 */
+  function renderTwo(tpl, data, preview) {
+    var code = data['學員代碼'] || '';
+    var size = Number(tpl['字級']) || 10.5;
+    var head = function (lab, title) {
+      return '<div class="nl-hrow">' + (String(tpl[lab] || '').trim() ? '<span class="nl-lab">' + rich(tpl[lab], data, preview) + '</span>' : '') +
+        '<span class="nl-htitle">' + rich(tpl[title], data, preview) + '</span></div>';
+    };
+    var person = function (k) {
+      return '<div class="nl-person plain"><div class="nl-fields">' + lines(tpl[k], data, preview) + '</div>' + barcode(code) + '</div>';
+    };
+    return '<div class="nl-notice nl-two" style="font-family:' + esc(FONT[tpl['字型']] || FONT['芫荽']) + ';font-size:' + size + 'pt">' +
+      head('上聯標籤', '上聯標題') + person('上聯個人資料') +
+      '<div class="nl-body">' + lines(tpl['上聯內文'], data, preview) + '</div>' +
+      (String(tpl['簽名'] || '').trim() ? '<div class="nl-sign2">' + rich(tpl['簽名'], data, preview) + '</div>' : '') +
+      '<div class="nl-cut2">' + rich(tpl['撕線文字'], data, preview) + '</div>' +
+      head('下聯標籤', '下聯標題') +
+      '<div class="nl-body">' + lines(tpl['下聯說明'], data, preview) + '</div>' +
+      person('下聯個人資料') +
+      '<div class="nl-body">' + lines(tpl['下聯內文'], data, preview) + '</div>' +
+      (String(tpl['收費章標題'] || '').trim() ? '<div class="nl-fee">' + rich(tpl['收費章標題'], data, preview) + '</div>' : '') +
+      '</div>';
+  }
+
   /* 一份通知單；data＝這個人的欄位加上活動設定欄位 */
   function render(tpl, data, preview) {
+    if (isTwo(tpl)) return renderTwo(tpl, data, preview);
     var code = data['學員代碼'] || '';
     var size = Number(tpl['字級']) || 10.5;
     return '<div class="nl-notice" style="font-family:' + esc(FONT[tpl['字型']] || FONT['芫荽']) + ';font-size:' + size + 'pt">' +
