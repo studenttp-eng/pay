@@ -107,6 +107,14 @@
   .scanbox { position: fixed; inset: 0; z-index: 30; background: #000; display: flex; flex-direction: column; }
   .scanbox .stage { position: relative; flex: 1; overflow: hidden; }
   .scanbox video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .scanbox .kbd { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; color: #fff; text-align: center; padding: 24px; background: #1d252c; }
+  .scanbox .kbd .ico { width: 96px; height: 96px; border-radius: 24px; border: 3px solid #fff; display: flex; align-items: center; justify-content: center; }
+  .scanbox .kbd .ico svg { width: 56px; height: 56px; }
+  .scanbox .kbd .t1 { font-size: 22px; font-weight: 700; }
+  .scanbox .kbd .t2 { font-size: 15px; opacity: .85; max-width: 420px; line-height: 1.6; }
+  .scanbox .kbd.flash { background: #24402f; }
+  .scanbox .kbd.stop { background: #4a2a2d; }
+  .scanbox .modebtn { position: absolute; top: calc(12px + env(safe-area-inset-top)); right: 12px; z-index: 2; height: 38px; padding: 0 14px; border-radius: 999px; border: 1px solid rgba(255,255,255,.5); background: rgba(0,0,0,.45); color: #fff; font-weight: 700; }
   .scanbox .frame { position: absolute; left: 50%; top: 50%; width: min(86%, 520px); aspect-ratio: 4 / 3; transform: translate(-50%, -50%); border-radius: 12px; box-shadow: 0 0 0 9999px rgba(0,0,0,.45); pointer-events: none; }
   .scanbox .frame i { position: absolute; width: 28px; height: 28px; border: 4px solid #fff; }
   .scanbox .frame i:nth-child(1) { left: -2px; top: -2px; border-right: 0; border-bottom: 0; border-top-left-radius: 12px; }
@@ -508,6 +516,12 @@ var UI = (function () {
   <div class="stage">
     <video id="scanVideo" muted playsinline autoplay></video>
     <div id="scanFrame" class="frame"><i></i><i></i><i></i><i></i></div>
+    <div id="kbdPane" class="kbd" hidden>
+      <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M7 8v8M10 8v8M13 8v8M16.5 8v8"/><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/></svg></div>
+      <div class="t1">掃描器模式：直接掃通知單條碼</div>
+      <div class="t2">一張一張掃，嗶一聲就加入了。<br>掃不進去時，請確認電腦是<b>英文輸入</b>（不是注音）。</div>
+    </div>
+    <button id="btnMode" class="modebtn" hidden>改用掃描器</button>
   </div>
   <div class="bar">
     <div id="batchInfo" class="binfo" hidden></div>
@@ -526,7 +540,7 @@ var UI = (function () {
 /* 錄取通知單｜手機收款（放在 GitHub Pages）
    後端是「錄取通知單作業系統」Apps Script 的公開部署；所有資料都經由它讀寫。 */
 (function () {
-  var VERSION = '0.6.0';
+  var VERSION = '0.7.0';
   var TZ = 'Asia/Taipei';
   var CODE_IN = /TW\d{8}/i;
 
@@ -540,7 +554,7 @@ var UI = (function () {
     set: function (k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* 空間不足或無痕模式 */ } },
     del: function (k) { try { localStorage.removeItem(k); } catch (e) { /* 略過 */ } },
   };
-  var K = { api: 'np1:api', act: 'np1:act', op: 'np1:op', point: 'np1:point', pass: 'np1:pass', device: 'np1:device', queue: 'np1:queue', recent: 'np1:recent' };
+  var K = { api: 'np1:api', act: 'np1:act', op: 'np1:op', point: 'np1:point', pass: 'np1:pass', device: 'np1:device', queue: 'np1:queue', recent: 'np1:recent', mode: 'np1:scanmode' };
   function dataKey() { return 'np1:data:' + hash(S.api + '|' + S.act); }
 
   var S = {
@@ -875,7 +889,8 @@ var UI = (function () {
     S.cart.push({ id: id, n: p.n, c: p.c, k: p.k, s: p.s, amt: due });
     beep(1500);
     renderCart(); saveCart();
-    if (S.fromScanner) { hide('cardOverlay'); openScanner(); }
+    if (S.fromKbd) { hide('cardOverlay'); toast(p.n + ' 已加入，可以掃下一張'); }
+    else if (S.fromScanner) { hide('cardOverlay'); openScanner(); }
     else { openCard(p.c); }
     renderResults();
   }
@@ -886,7 +901,8 @@ var UI = (function () {
     S.cart.push({ id: id, n: p.n, c: p.c, k: p.k, s: p.s, amt: 0, self: true });
     beep(1500);
     renderCart(); saveCart();
-    if (S.fromScanner) { hide('cardOverlay'); openScanner(); }
+    if (S.fromKbd) { hide('cardOverlay'); toast(p.n + ' 已加入，可以掃下一張'); }
+    else if (S.fromScanner) { hide('cardOverlay'); openScanner(); }
     else { openCard(p.c); }
     renderResults();
   }
@@ -1065,12 +1081,18 @@ var UI = (function () {
   function scanStatus(m, err, ok) { var el = $('scanStatus'); el.textContent = m; el.className = 'status' + (err ? ' err' : ok ? ' ok' : ''); }
   function openScanner() {
     if (scan.on) return;
-    scan.on = true; scan.locked = false; scan.busy = false; S.fromScanner = !B.on;
+    scan.on = true; scan.locked = false; scan.busy = false; S.fromScanner = !B.on; S.fromKbd = false;
     $('scanOverlay').hidden = false;
     $('batchInfo').hidden = !B.on; $('btnBatchDone').hidden = !B.on; $('btnBatchGo').hidden = true;
     $('btnScanClose').textContent = B.on ? '暫停' : '關閉';
     if (B.on) batchInfo();
     var n = S.cart.length;
+    /* 整疊模式：選了掃描器（或這台電腦沒有相機）就不開相機，等掃描器輸入 */
+    var kbd = B.on && B.kbd;
+    $('kbdPane').hidden = !kbd; $('scanVideo').hidden = kbd; $('scanFrame').hidden = kbd;
+    $('kbdPane').className = 'kbd';
+    $('btnMode').hidden = !B.on; $('btnMode').textContent = kbd ? '改用相機' : '改用掃描器';
+    if (kbd) { try { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); } catch (e) { /* 略過 */ } scanStatus('等待掃描器…'); return; }
     scanStatus(n && !B.on ? '本次已加入 ' + n + ' 筆，繼續掃描或關閉後確認收款' : '啟動相機中…');
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { scanStatus('這個瀏覽器無法使用相機，請改用手動輸入', true); return; }
     var v = $('scanVideo');
@@ -1084,7 +1106,8 @@ var UI = (function () {
       scanLoop();
     }).catch(function (e) {
       var m = e && (e.name === 'NotAllowedError' || e.name === 'PermissionDeniedError') ? '沒有相機權限，請到瀏覽器設定允許使用相機' : e && e.name === 'NotFoundError' ? '找不到相機' : (e && e.message) || String(e);
-      scanStatus(m + '。可改用手動輸入', true);
+      if (B.on && e && (e.name === 'NotFoundError' || e.name === 'OverconstrainedError')) { switchMode(true); toast('這台裝置沒有相機，已改用掃描器模式', 'warn'); return; }
+      scanStatus(m + '。' + (B.on ? '可按右上「改用掃描器」' : '可改用手動輸入'), true);
     });
   }
   var cropCanvas = null;
@@ -1132,10 +1155,70 @@ var UI = (function () {
     handleCode(raw);
   }
 
+  /* ---------- 掃描器（USB／藍牙，像鍵盤一樣打字）：一串字在很短時間內進來、最後接 Enter，就當作掃描 ---------- */
+  var KB = { buf: '', t0: 0, last: 0, ime: 0 };
+  function onWedgeKey(e) {
+    if ($('viewMain').hidden || document.querySelector('.ui-dlg')) return;
+    var now = Date.now();
+    if (e.key === 'Process' || e.isComposing) {
+      if (now - KB.last < 60) KB.ime++; else KB.ime = 1;
+      KB.last = now;
+      if (KB.ime >= 6) { KB.ime = 0; toast('掃描器打出來的是注音，請把電腦切換成英文輸入（Shift 或 Ctrl＋空白鍵）', 'err'); }
+      return;
+    }
+    if (e.key === 'Enter') {
+      var code = KB.buf, fast = code.length >= 8 && (KB.last - KB.t0) / Math.max(1, code.length - 1) < 35 && now - KB.last < 120;
+      KB.buf = '';
+      if (fast) {
+        e.preventDefault(); e.stopPropagation();
+        var ae = document.activeElement;
+        if (ae && ae.tagName === 'INPUT' && ae.value.slice(-code.length) === code) { ae.value = ae.value.slice(0, -code.length); if (ae.id === 'inSearch') renderResults(); }
+        onWedgeScan(code);
+        return;
+      }
+      /* 單獨按 Enter：整疊停住時繼續；人員卡片開著時加入收款 */
+      if (scan.on && B.on && scan.locked && !$('btnBatchGo').hidden) { e.preventDefault(); batchGo(); return; }
+      if (!$('cardOverlay').hidden && S.fromKbd) {
+        var btns = document.querySelectorAll('#cardBody [data-add], #cardBody [data-self]');
+        if (btns.length === 1) { e.preventDefault(); btns[0].click(); }
+      }
+      return;
+    }
+    if (e.key === ' ' && scan.on && B.on && scan.locked && !$('btnBatchGo').hidden && !KB.buf) { e.preventDefault(); batchGo(); return; }
+    if (e.key && e.key.length === 1) {
+      if (now - KB.last > 80) { KB.buf = ''; KB.t0 = now; }
+      KB.buf += e.key; KB.last = now;
+    }
+  }
+  function onWedgeScan(code) {
+    if (/[^\x20-\x7e]/.test(code)) { toast('掃描器打出來的不是英數字，請把電腦切換成英文輸入', 'err'); return; }
+    if (scan.on && B.on) {
+      if (scan.locked) { beep(300); scanStatus('上一張還沒處理：抽出後按「已抽出這張，繼續掃描」或 Enter', true); return; }
+      batchScan(code, true);
+      return;
+    }
+    if (scan.on) stopScanner();
+    S.fromScanner = false; S.fromKbd = true;
+    beep();
+    handleCode(code);
+  }
+
   /* ---------- 整疊模式：相機一直開著，未繳的自動加入，有問題的停下來請抽出 ---------- */
   var B = { on: false, pulled: 0, last: '', seen: 0 };
   function openBatch() {
     B.on = true; B.pulled = 0; B.last = ''; B.seen = 0;
+    var saved = store.get(K.mode, '');
+    var go = function (kbd) { B.kbd = kbd; openScanner(); };
+    if (saved) { go(saved === 'kbd'); return; }
+    /* 沒選過：有相機就用相機，沒有（桌上型電腦）就用掃描器 */
+    if (navigator.mediaDevices && navigator.mediaDevices.enumerateDevices) {
+      navigator.mediaDevices.enumerateDevices().then(function (ds) { go(!ds.some(function (d) { return d.kind === 'videoinput'; })); }, function () { go(false); });
+    } else go(!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia));
+  }
+  function switchMode(kbd) {
+    store.set(K.mode, kbd ? 'kbd' : 'cam');
+    stopScanner();
+    B.kbd = kbd;
     openScanner();
   }
   function batchInfo() {
@@ -1148,21 +1231,34 @@ var UI = (function () {
     saveCart(); renderCart(); batchInfo();
     beep(1500);
     scanStatus('✓ ' + p.n + '（' + (p.k || '') + '）' + (self ? '自往・繳回上聯' : money(amt) + ' 元'), false, true);
+    paneFlash('flash');
+  }
+  var flashT = 0;
+  function paneFlash(cls) {
+    var el = $('kbdPane'); if (el.hidden) return;
+    el.className = 'kbd ' + cls; clearTimeout(flashT);
+    if (cls === 'flash') flashT = setTimeout(function () { el.className = 'kbd'; }, 400);
+  }
+  function batchGo() {
+    $('btnBatchGo').hidden = true; B.seen = Date.now(); scan.locked = false;
+    $('kbdPane').className = 'kbd';
+    scanStatus(B.kbd ? '請掃下一張' : '請放下一張');
   }
   function batchStop(msg) {
     scan.locked = true; B.pulled++;
     beep(300); setTimeout(function () { beep(300); }, 180);
     try { if (navigator.vibrate) navigator.vibrate([120, 80, 120]); } catch (e) { /* 略過 */ }
-    scanStatus(msg + '。請把這張抽出來另外放。', true);
+    scanStatus(msg + '。請把這張抽出來另外放。' + (B.kbd ? '（按 Enter 繼續）' : ''), true);
     $('btnBatchGo').hidden = false;
+    paneFlash('stop');
     batchInfo();
   }
-  function batchScan(raw) {
+  function batchScan(raw, fromKbd) {
     var m = String(raw || '').toUpperCase().replace(/\s+/g, '').match(CODE_IN);
     var code = m ? m[0] : String(raw || '').slice(0, 40);
     var now = Date.now();
-    /* 同一張還在框裡會一直被讀到：2 秒內同一個代碼不重算 */
-    if (code === B.last && now - B.seen < 2000) { B.seen = now; return; }
+    /* 相機：同一張還在框裡會一直被讀到，2 秒內同一個代碼不重算（掃描器每掃一次都是有意的，不擋） */
+    if (!fromKbd && code === B.last && now - B.seen < 2000) { B.seen = now; return; }
     B.last = code; B.seen = now;
     if (!m) { batchStop('看不懂這個條碼：' + code); return; }
     var list = S.byCode[code] || [];
@@ -1279,7 +1375,9 @@ var UI = (function () {
       if (B.on) { B.on = false; renderAll(); if (S.cart.length) toast('已暫停，清單會保留。要繼續就再按「整疊收款」'); }
     });
     $('btnBatch').addEventListener('click', openBatch);
-    $('btnBatchGo').addEventListener('click', function () { $('btnBatchGo').hidden = true; B.seen = Date.now(); scan.locked = false; scanStatus('請放下一張'); });
+    document.addEventListener('keydown', onWedgeKey, true);
+    $('btnBatchGo').addEventListener('click', batchGo);
+    $('btnMode').addEventListener('click', function () { switchMode(!B.kbd); });
     $('btnBatchDone').addEventListener('click', function () {
       B.on = false; stopScanner(); renderAll();
       if (S.cart.length) payCart(); else toast('清單是空的', 'warn');
@@ -1290,14 +1388,14 @@ var UI = (function () {
     inS.addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(renderResults, 120); });
     inS.addEventListener('keydown', function (e) {
       if (e.key !== 'Enter') return;
-      e.preventDefault(); S.fromScanner = false;
+      e.preventDefault(); S.fromScanner = false; S.fromKbd = false;
       var r = search(inS.value);
       if (r.exact) handleCode(inS.value);
       else if (r.list.length === 1) openCard(r.list[0].c);
       else renderResults();
     });
     $('btnClear').addEventListener('click', function () { inS.value = ''; renderResults(); inS.focus(); });
-    $('results').addEventListener('click', function (e) { var it = e.target.closest('[data-code]'); if (it) { S.fromScanner = false; openCard(it.getAttribute('data-code')); } });
+    $('results').addEventListener('click', function (e) { var it = e.target.closest('[data-code]'); if (it) { S.fromScanner = false; S.fromKbd = false; openCard(it.getAttribute('data-code')); } });
     $('cardBody').addEventListener('click', function (e) {
       var a = e.target.closest('[data-add]'); if (a) { addToCart(a.getAttribute('data-add')); return; }
       var sf = e.target.closest('[data-self]'); if (sf) { addSelf(sf.getAttribute('data-self')); return; }
