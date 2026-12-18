@@ -410,10 +410,11 @@ var UI = (function () {
       <label class="f" for="inAct">活動代碼</label>
       <input id="inAct" class="t" autocapitalize="characters" autocomplete="off" placeholder="例如 2027CL-V">
       <div id="actName" class="actname hint"></div>
-      <label class="f" for="inPoint">收款點</label>
-      <select id="inPoint" class="t"><option value="">（先輸入活動代碼）</option></select>
       <label class="f" for="inOp">收款人姓名</label>
       <input id="inOp" class="t" maxlength="30" autocomplete="name" placeholder="例如：王小明">
+      <div id="opMsg" class="hint" hidden></div>
+      <label class="f" for="inPoint">收款點</label>
+      <select id="inPoint" class="t"><option value="">（先輸入活動代碼）</option></select>
       <label class="f" for="inPass">通行碼</label>
       <input id="inPass" class="t" type="password" autocomplete="off" maxlength="40">
       <div style="margin-top:18px"><button id="btnLogin" class="btn primary block">登入</button></div>
@@ -554,7 +555,7 @@ var UI = (function () {
 /* 錄取通知單｜手機收款（放在 GitHub Pages）
    後端是「錄取通知單作業系統」Apps Script 的公開部署；所有資料都經由它讀寫。 */
 (function () {
-  var VERSION = '0.8.0';
+  var VERSION = '0.9.0';
   var TZ = 'Asia/Taipei';
   var CODE_IN = /TW\d{8}/i;
 
@@ -715,17 +716,17 @@ var UI = (function () {
     S.people.forEach(function (p) { S.byId[p.i] = p; (S.byCode[p.c] = S.byCode[p.c] || []).push(p); });
   }
   function applyData(d) {
-    S.cfg = d.cfg; S.people = d.people; S.state = {}; S.ver = d.ver; S.points = d.points; S.orgPoint = d.orgPoint || {};
+    S.cfg = d.cfg; S.people = d.people; S.state = {}; S.ver = d.ver; S.points = d.points; S.orgPoint = d.orgPoint || {}; S.myPoints = d.myPoints || null;
     Object.keys(d.state || {}).forEach(function (id) { var s = d.state[id]; S.state[id] = { net: s[0], pp: s[1], t: s[2], op: s[3], back: s[4] || 0, bt: s[5] || '', bop: s[6] || '', bpoint: s[7] || '' }; });
     index();
     S.lastSync = hhmm(Date.now()); S.syncTs = Date.now(); S.online = true;
-    store.set(dataKey(), { cfg: S.cfg, people: S.people, state: S.state, ver: S.ver, points: S.points, orgPoint: S.orgPoint, lastSync: S.lastSync, syncTs: S.syncTs });
+    store.set(dataKey(), { cfg: S.cfg, people: S.people, state: S.state, ver: S.ver, points: S.points, orgPoint: S.orgPoint, myPoints: S.myPoints, lastSync: S.lastSync, syncTs: S.syncTs });
     renderAll();
   }
   function loadCache() {
     var d = store.get(dataKey(), null);
     if (!d) return false;
-    S.cfg = d.cfg; S.people = d.people || []; S.state = d.state || {}; S.ver = d.ver || ''; S.points = d.points || []; S.orgPoint = d.orgPoint || {}; S.lastSync = d.lastSync || ''; S.syncTs = d.syncTs || 0;
+    S.cfg = d.cfg; S.people = d.people || []; S.state = d.state || {}; S.ver = d.ver || ''; S.points = d.points || []; S.orgPoint = d.orgPoint || {}; S.myPoints = d.myPoints || null; S.lastSync = d.lastSync || ''; S.syncTs = d.syncTs || 0;
     index();
     loadCart();
     return true;
@@ -760,7 +761,7 @@ var UI = (function () {
     return callApi('sync', { ver: S.ver }).then(function (d) {
       if (!d.ok) {
         if (d.code === 'ENDED') { clearAct(S.api, S.act); forceLogin(d.error + '（手機上的名單已清除）'); return; }
-        if (d.code === 'AUTH' || d.code === 'NO_ACT') { forceLogin(d.error); return; }
+        if (d.code === 'AUTH' || d.code === 'NO_ACT' || d.code === 'STAFF') { forceLogin(d.error); return; }
         toast(d.error, 'err'); return;
       }
       S.online = true;
@@ -1384,14 +1385,21 @@ var UI = (function () {
     var api = $('inApi').value.trim(), act = $('inAct').value.trim().toUpperCase();
     var el = $('actName');
     if (!act || !validApi(api)) { el.textContent = ''; return; }
-    if (act + api === infoAsked) return;
-    infoAsked = act + api;
+    var op = $('inOp').value.trim();
+    if (act + api + '|' + op === infoAsked) return;
+    infoAsked = act + api + '|' + op;
     el.textContent = '查詢中…';
-    callApi('info', { act: act }, 20000, api).then(function (d) {
-      if ($('inAct').value.trim().toUpperCase() !== act) return;
+    callApi('info', { act: act, op: op }, 20000, api).then(function (d) {
+      if ($('inAct').value.trim().toUpperCase() !== act || $('inOp').value.trim() !== op) return;
       if (!d.ok) { el.innerHTML = '<span style="color:var(--bad)">' + esc(d.error) + '</span>'; return; }
       el.innerHTML = '活動：<b style="color:var(--ink)">' + esc(d.name) + '</b>' + (d.status === '演練' ? '　<span class="tag warn">演練中</span>' : '');
+      /* 收款人員檢查開著：先輸入姓名，收款點只列這個人可以去的 */
+      var om = $('opMsg');
+      om.hidden = !(d.staff && (d.staffErr || !op));
+      om.innerHTML = d.staffErr ? '<span style="color:var(--bad)">' + esc(d.staffErr) + '</span>' : '請輸入學務股建檔的姓名（同名的照建檔寫法，例如：陳淑芬板橋）';
       var keep = $('inPoint').value || store.get(K.point, '');
+      if (d.staff && (!op || d.staffErr)) { $('inPoint').innerHTML = '<option value="">' + (op ? '（這個姓名不能收款）' : '（先輸入姓名）') + '</option>'; return; }
+      if (d.points.length === 1) keep = d.points[0];
       $('inPoint').innerHTML = '<option value="">請選收款點</option>' + d.points.map(function (p) { return '<option' + (p === keep ? ' selected' : '') + '>' + esc(p) + '</option>'; }).join('');
     }, function (e) { el.innerHTML = '<span style="color:var(--bad)">' + esc(e.message) + '</span>'; });
   }
@@ -1421,8 +1429,8 @@ var UI = (function () {
     var fail = function (t) { m.textContent = t; m.hidden = false; };
     if (!validApi(api)) return fail('系統網址格式不對，請用學務股給的收款連結打開');
     if (!act) return fail('請輸入活動代碼');
-    if (!point) return fail('請選收款點');
     if (!op) return fail('請輸入收款人姓名');
+    if (!point) return fail('請選收款點');
     if (!pass) return fail('請輸入通行碼');
     var btn = $('btnLogin'); btn.disabled = true; btn.textContent = '登入中…';
     var prev = S.api + '|' + S.act;
@@ -1477,7 +1485,7 @@ var UI = (function () {
     $('verLogin').textContent = VERSION;
     $('btnLogin').addEventListener('click', doLogin);
     $('inPass').addEventListener('keydown', function (e) { if (e.key === 'Enter') doLogin(); });
-    ['inAct', 'inApi'].forEach(function (id) {
+    ['inAct', 'inApi', 'inOp'].forEach(function (id) {
       $(id).addEventListener('input', function () { clearTimeout(infoTimer); infoTimer = setTimeout(lookupAct, 600); });
       $(id).addEventListener('blur', lookupAct);
     });
@@ -1532,7 +1540,7 @@ var UI = (function () {
     $('mSync').addEventListener('click', function () { hide('menu'); flushQueue().then(function () { return syncNow(true); }); });
     $('mPoint').addEventListener('click', function () {
       hide('menu');
-      $('selPoint').innerHTML = S.points.map(function (p) { return '<option' + (p === S.point ? ' selected' : '') + '>' + esc(p) + '</option>'; }).join('');
+      $('selPoint').innerHTML = (S.myPoints || S.points).map(function (p) { return '<option' + (p === S.point ? ' selected' : '') + '>' + esc(p) + '</option>'; }).join('');
       show('pointOverlay');
     });
     $('btnPointOk').addEventListener('click', function () {
