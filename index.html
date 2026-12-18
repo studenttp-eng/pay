@@ -692,7 +692,7 @@ var UI = (function () {
 /* 錄取通知單｜手機收款（放在 GitHub Pages）
    後端是「錄取通知單作業系統」Apps Script 的公開部署；所有資料都經由它讀寫。 */
 (function () {
-  var VERSION = '0.11.2';
+  var VERSION = '0.11.3';
   var TZ = 'Asia/Taipei';
   var CODE_IN = /TW\d{8}/i;
 
@@ -1716,26 +1716,35 @@ var UI = (function () {
     }, function (e) { S.pass = ''; fail(e.message + '，請確認網路'); })
       .then(function () { btn.disabled = false; btn.textContent = ACTS ? '登入' : '下一步'; });
   }
+  /* 登出：這支手機登入的所有活動一起登出，回到登入畫面 */
   function doLogout() {
-    var n = myQueue().length;
     hide('menu');
+    var all = getLogins().filter(function (x) { return x.api === S.api; });
+    if (!all.some(function (x) { return x.act === S.act; })) all.push({ api: S.api, act: S.act, name: (S.cfg && S.cfg.name) || S.act });
+    var n = 0, carts = 0;
+    all.forEach(function (x) {
+      n += queueOf(x.api, x.act);
+      carts += x.act === S.act ? S.cart.length : ((store.get('np1:cart:' + lkey(x.api, x.act), []) || []).length);
+    });
     var out = function () {
-      var was = (S.cfg && S.cfg.name) || S.act;
-      clearAct(S.api, S.act, true); removeLogin(S.api, S.act); S.pass = ''; store.del(K.pass);
-      var next = otherLogins()[0];
-      if (next) { switchAct(next.act).then(function () { toast('已登出「' + was + '」，換到「' + next.name + '」'); }); return; }
-      showLogin(); toast('已登出，手機上的名單已清除');
+      if (scan.on) { B.on = false; stopScanner(); }
+      all.forEach(function (x) { clearAct(x.api, x.act, true); removeLogin(x.api, x.act); });
+      S.pass = ''; store.del(K.pass); S.adding = false;
+      ['cardOverlay', 'doneOverlay', 'dailyOverlay', 'pointOverlay', 'actOverlay'].forEach(hide);
+      showLogin();
+      toast(all.length > 1 ? '已登出 ' + all.length + ' 個活動，手機上的名單已清除' : '已登出，手機上的名單已清除');
     };
-    if (!n && !S.cart.length) { out(); return; }
+    if (!n && !carts) { out(); return; }
     var stats = [];
     if (n) stats.push(['尚未送出', n + ' 筆', 'bad']);
-    if (S.cart.length) stats.push(['沒按確認', S.cart.length + ' 筆', 'bad']);
+    if (carts) stats.push(['沒按確認', carts + ' 筆', 'bad']);
     UI.confirm({
       title: '確定要登出？', tone: 'warn', stats: stats,
-      text: (n ? '尚未送出的收款要等重新登入才會送出。' : '') + (S.cart.length ? (n ? '\n' : '') + '本次收款裡沒按確認的會被清掉。' : ''),
+      text: (all.length > 1 ? '會一起登出這支手機上的 ' + all.length + ' 個活動。\n' : '') + (n ? '尚未送出的收款會留在手機上，要重新登入才會送出。' : '') + (carts ? (n ? '\n' : '') + '本次收款裡沒按確認的會被清掉。' : ''),
       ok: '登出', cancel: '先不要',
     }).then(function (yes) { if (yes) out(); });
   }
+
   function copyLink() {
     hide('menu');
     var url = location.origin + location.pathname + '?api=' + encodeURIComponent(S.api) + '&a=' + encodeURIComponent(S.act);
