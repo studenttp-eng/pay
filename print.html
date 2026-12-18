@@ -83,8 +83,12 @@
   .srow .st.g { color: var(--gold); }
   .srow.ok .nm { color: var(--mute); }
   .backs { background: #f3ead6; border-radius: 12px; padding: 12px 14px; }
-  .backs h4 { margin: 0 0 6px; font-size: 16px; color: #6b4a0f; display: flex; align-items: center; gap: 10px; }
-  .backs h4 .btn { margin-left: auto; }
+  .backs > summary { margin: 0; font-size: 16px; font-weight: 700; color: #6b4a0f; display: flex; align-items: center; gap: 10px; cursor: pointer; list-style: none; min-height: 38px; }
+  .backs > summary::-webkit-details-marker { display: none; }
+  .backs > summary .tw { font-size: 14px; }
+  .backs > summary .btn { margin-left: auto; }
+  .backs[open] > summary { margin-bottom: 6px; }
+  .backs .bin { padding-top: 2px; }
   .brow { display: flex; align-items: center; gap: 10px; padding: 5px 0; border-top: 1px solid #e6d9bb; font-size: 15px; min-height: 40px; }
   .brow:first-of-type { border-top: 0; }
   .brow .bn { font-weight: 700; }
@@ -92,8 +96,8 @@
   .brow .bw.x { color: var(--bad); font-weight: 700; }
   .brow label { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; white-space: nowrap; cursor: pointer; }
   .brow label input { width: 20px; height: 20px; accent-color: var(--acc); margin: 0; }
-  .backs details > summary { cursor: pointer; font-size: 14px; color: #6b4a0f; font-weight: 700; padding: 6px 0 0; list-style: none; }
-  .backs details > summary::-webkit-details-marker { display: none; }
+  .backs .bin details > summary { cursor: pointer; font-size: 14px; color: #6b4a0f; font-weight: 700; padding: 6px 0 0; list-style: none; }
+  .backs .bin details > summary::-webkit-details-marker { display: none; }
   .bl { font-family: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif; color: #000; padding: 12mm; }
   .bl h1 { font-size: 16pt; margin: 0 0 2mm; } .bl p { margin: 0 0 4mm; font-size: 10pt; }
   .bl table { width: 100%; border-collapse: collapse; font-size: 11pt; }
@@ -714,7 +718,7 @@ var $ = function (id) { return document.getElementById(id); };
 var esc = NL.esc;
 var S = { code: '', pass: '', who: '', info: null, job: null, busy: false, acts: null, kind: '' };
 /* 這個列印頁的版本；後端回傳的應有版本不同時提醒（GitHub 的 print.html 沒更新） */
-var PAGE_VERSION = '0.14.0';
+var PAGE_VERSION = '0.14.2';
 
 var store = {
   get: function (k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } },
@@ -846,9 +850,13 @@ function backRow(b) {
 function backHtml(o, i) {
   var list = o.back || [];
   if (!list.length) return '';
-  return '<div class="backs"><h4>要收回舊單（' + list.length + ' 人）<button class="btn line sm" data-blist="' + i + '">印收回清單</button></h4>' +
+  /* 預設收起來，只留一行；點開才列名單（這次開著的，重畫後保持開著） */
+  var x = list.filter(function (b) { return b.t === '取消'; }).length;
+  var open = !!(S.backOpen && S.backOpen[o.name]);
+  return '<details class="backs" data-bk="' + esc(o.name) + '"' + (open ? ' open' : '') + '><summary><span class="tw">' + (open ? '▾' : '▸') + '</span>要收回舊單（' + list.length + ' 人' + (x ? '，其中已取消 ' + x + ' 人' : '') + '）' +
+    '<button class="btn line sm" data-blist="' + i + '">印收回清單</button></summary><div class="bin">' +
     list.slice(0, 8).map(backRow).join('') +
-    (list.length > 8 ? '<details><summary>還有 ' + (list.length - 8) + ' 人 ▸</summary>' + list.slice(8).map(backRow).join('') + '</details>' : '') + '</div>';
+    (list.length > 8 ? '<details><summary>還有 ' + (list.length - 8) + ' 人 ▸</summary>' + list.slice(8).map(backRow).join('') + '</details>' : '') + '</div></details>';
 }
 function printBackList(o) {
   var rows = (o.back || []).map(function (b, k) {
@@ -896,8 +904,9 @@ function renderOrgs() {
       var pend = subs.filter(function (sb) { return sb.never + sb.changed; });
       h += '<details class="subs"' + (todo && pend.length ? ' open' : '') + '><summary>' + esc(subLab) + '（' + subs.length + '）</summary>' + subs.map(function (sb, j) {
         var t = sb.never + sb.changed;
-        if (!t) return '<div class="srow ok"><span class="nm">' + esc(sb.name) + '</span>' + sealHtml('已印') + '<button class="lnk" data-i="' + i + '" data-s="' + j + '" data-m="all" style="font-size:14px">重印</button></div>';
-        return '<div class="srow"><span class="nm">' + esc(sb.name) + '</span><span class="st' + (sb.changed ? ' g' : '') + '">' + (sb.changed ? '異動 ' + sb.changed + (sb.never ? '・還沒印 ' + sb.never : '') : '還沒印 ' + sb.never) + '</span>' +
+        var nm = '<span class="nm">' + esc(sb.name) + ' <small class="hint">（' + sb.n + ' 人）</small></span>';
+        if (!t) return '<div class="srow ok">' + nm + sealHtml('已印') + '<button class="lnk" data-i="' + i + '" data-s="' + j + '" data-m="all" style="font-size:14px">重印</button></div>';
+        return '<div class="srow">' + nm + '<span class="st' + (sb.changed ? ' g' : '') + '">' + (sb.changed ? '異動 ' + sb.changed + (sb.never ? '・還沒印 ' + sb.never : '') : '還沒印 ' + sb.never) + '</span>' +
           '<button class="btn line sm" data-i="' + i + '" data-s="' + j + '" data-m="changed">列印 ' + t + ' 份</button></div>';
       }).join('') + '</details>';
     }
@@ -1044,7 +1053,7 @@ $('vMain').addEventListener('click', function (e) {
   var ad = e.target.closest('[data-add]');
   if (ad) { e.preventDefault(); var m = mineList(); m.push(ad.getAttribute('data-add')); setMine(m); renderOrgs(); msg('已加入「' + ad.getAttribute('data-add') + '」'); return; }
   var bl = e.target.closest('[data-blist]');
-  if (bl) { printBackList(S.info.orgs[Number(bl.getAttribute('data-blist'))]); return; }
+  if (bl) { e.preventDefault(); printBackList(S.info.orgs[Number(bl.getAttribute('data-blist'))]); return; }
   var b = e.target.closest('[data-i]');
   if (!b || b.disabled) return;
   var o = S.info.orgs[Number(b.getAttribute('data-i'))];
@@ -1057,6 +1066,13 @@ $('vMain').addEventListener('click', function (e) {
   }
   go();
 });
+$('vMain').addEventListener('toggle', function (e) {
+  var d = e.target;
+  if (!d.classList || !d.classList.contains('backs')) return;
+  S.backOpen = S.backOpen || {};
+  S.backOpen[d.getAttribute('data-bk')] = d.open;
+  var tw = d.querySelector('.tw'); if (tw) tw.textContent = d.open ? '▾' : '▸';
+}, true);
 $('vMain').addEventListener('change', function (e) {
   var cb = e.target.closest('[data-back]');
   if (!cb || !cb.checked) return;
