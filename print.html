@@ -183,6 +183,7 @@
   .nl-cut2 { display: flex; align-items: center; gap: 3mm; font-size: 8.5pt; margin: 5mm 0 5mm; white-space: nowrap; }
   .nl-cut2::before, .nl-cut2::after { content: ""; flex: 1; border-top: 1.2px dashed #000; }
   .nl-fee { margin-top: 6mm; padding-left: 50%; min-height: 22mm; font-weight: 700; }
+  .nl-late { border: 1.5px solid #000; padding: 1mm 2.5mm; margin: 1.5mm 0; font-weight: 700; }
   .nl-ver { text-align: right; font: 7.5pt 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif; color: #333; margin-top: 1.5mm; }
   .nl-measure { position: absolute; left: -10000px; top: 0; width: 186mm; visibility: hidden; }
   #nlPrint { display: none; }
@@ -245,6 +246,8 @@ var NL = (function () {
 
   /* 上下聯繳費式：上聯（報名回函，交淨智留存）＋撕線＋下聯（錄取通知單兼車票），兩聯都有條碼 */
   /* 換發、補印的版次小字（右下角）；第一次印沒有 */
+  /* 繳費截止後才加入名單的人：多印一句請他到學苑 10 樓繳費 */
+  function late(data) { return data && data['__截止後'] ? '<div class="nl-late">' + esc(data['__截止後']) + '</div>' : ''; }
   function ver(data) { return data && data['__版次'] ? '<div class="nl-ver">' + esc(data['__版次']) + '</div>' : ''; }
 
   function renderTwo(tpl, data, preview) {
@@ -258,7 +261,7 @@ var NL = (function () {
       return '<div class="nl-person plain"><div class="nl-fields">' + lines(tpl[k], data, preview) + '</div>' + barcode(code) + '</div>';
     };
     return '<div class="nl-notice nl-two" style="font-family:' + esc(FONT[tpl['字型']] || FONT['芫荽']) + ';font-size:' + size + 'pt">' +
-      head('上聯標籤', '上聯標題') + person('上聯個人資料') +
+      head('上聯標籤', '上聯標題') + person('上聯個人資料') + late(data) +
       '<div class="nl-body">' + lines(tpl['上聯內文'], data, preview) + '</div>' +
       (String(tpl['簽名'] || '').trim() ? '<div class="nl-sign2">' + rich(tpl['簽名'], data, preview) + '</div>' : '') + ver(data) +
       '<div class="nl-cut2">' + rich(tpl['撕線文字'], data, preview) + '</div>' +
@@ -280,6 +283,7 @@ var NL = (function () {
       (tpl['副標題'] ? '<div class="nl-sub">' + rich(tpl['副標題'], data, preview) + '</div>' : '') +
       '<div class="nl-person"><div class="nl-fields">' + lines(tpl['個人資料'], data, preview) + '</div>' +
       (code ? '<div class="nl-bc">' + code128(code) + '<div class="nl-code">' + esc(code) + '</div></div>' : '') + '</div>' +
+      late(data) +
       '<div class="nl-body">' + lines(tpl['內文'], data, preview) + '</div>' +
       (String(tpl['落款'] || '').trim() ? '<div class="nl-sign">' + lines(tpl['落款'], data, preview) + '</div>' : '') +
       ver(data) +
@@ -718,7 +722,7 @@ var $ = function (id) { return document.getElementById(id); };
 var esc = NL.esc;
 var S = { code: '', pass: '', who: '', info: null, job: null, busy: false, acts: null, kind: '' };
 /* 這個列印頁的版本；後端回傳的應有版本不同時提醒（GitHub 的 print.html 沒更新） */
-var PAGE_VERSION = '0.14.2';
+var PAGE_VERSION = '0.15.0';
 
 var store = {
   get: function (k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } },

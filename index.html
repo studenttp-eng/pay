@@ -692,7 +692,7 @@ var UI = (function () {
 /* 錄取通知單｜手機收款（放在 GitHub Pages）
    後端是「錄取通知單作業系統」Apps Script 的公開部署；所有資料都經由它讀寫。 */
 (function () {
-  var VERSION = '0.11.3';
+  var VERSION = '0.12.0';
   var TZ = 'Asia/Taipei';
   var CODE_IN = /TW\d{8}/i;
 
@@ -926,6 +926,14 @@ var UI = (function () {
   function pendingAmt(id) { var a = 0; myQueue().forEach(function (q) { q.items.forEach(function (it) { if (it.id === id) a += it.amt; }); }); return a; }
   function netOf(id) { return (S.state[id] ? S.state[id].net : 0) + pendingAmt(id); }
   function dueOf(p) { if (p.x) return 0; if (p.f === null || p.f === undefined) return null; return Math.max(0, p.f - netOf(p.i)); }
+  /* 收費截止（繳費截止）：過了之後這支手機不能再收款，只能到學苑 10 樓櫃台 */
+  function closedNow() {
+    var c = S.cfg && S.cfg.cutoff;
+    if (!c) return false;
+    var d = new Date(), p2 = function (n) { return ('0' + n).slice(-2); };
+    return d.getFullYear() + '/' + p2(d.getMonth() + 1) + '/' + p2(d.getDate()) + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes()) >= c;
+  }
+  var CLOSED_MSG = '收費已截止，請到學苑 10 樓櫃台依餘位繳費';
   function inCart(id) { return S.cart.some(function (c) { return c.id === id; }); }
   /* 自往繳回上聯：只有「通知單兼車票」（上下聯）的活動才有 */
   function twoPart() { return !!(S.cfg && S.cfg.ticket === '通知單兼車票'); }
@@ -1065,6 +1073,7 @@ var UI = (function () {
     S.people.forEach(function (p) { if (p.x || !p.f) return; bus++; if (dueOf(p) === 0) paid++; });
     $('sCount').textContent = '這個活動：搭車 ' + bus + ' 人，已繳 ' + paid + ' 人';
     var b = '';
+    if (closedNow()) b += '<div class="banner err">收費已截止（' + esc(showDeadline(S.cfg.cutoff)) + '）。這裡不能再收款，未繳的人請引導到學苑 10 樓櫃台依餘位繳費。退費、自往繳回上聯照常。</div>';
     if (S.vers && S.vers.page && cmpVer(VERSION, S.vers.page) < 0) b += '<div class="banner err">收款頁不是最新版（目前 v' + esc(VERSION) + '，應為 v' + esc(S.vers.page) + '）。請關掉網頁重開；還是一樣，請通知學務股更新收款頁。</div>';
     else if (S.vers && S.vers.page && cmpVer(VERSION, S.vers.page) > 0) b += '<div class="banner err">系統後端還沒更新（收款頁 v' + esc(VERSION) + '，後端配合 v' + esc(S.vers.page) + '）。請通知學務股更新部署。</div>';
     /* 開櫃前要同步：上次同步不是今天，或超過 30 分鐘，就提醒 */
@@ -1190,12 +1199,14 @@ var UI = (function () {
       else if (p.s === '自往') big = twoPart() ? (isBack(p.i) ? seal('繳回') : '<div class="k">自往不收費</div><div class="m" style="font-size:20px">收回上聯</div>') : '<div class="k">自往</div><div class="m" style="font-size:20px">不需收款</div>';
       else if (due === null) big = '<span class="mark warn">未設車資</span>';
       else if (due === 0) big = seal('已繳');
+      else if (closedNow()) big = '<div class="k">未繳</div><div class="m" style="font-size:20px">不保留座位</div>';
       else big = '<div class="k">' + (netOf(p.i) > 0 ? '要補差額' : '應收') + '</div><div class="m">' + money(due) + '<small> 元</small></div>';
       html += '<div class="due' + (due > 0 && !inCart(p.i) ? '' : ' dim') + '"><div class="r"><div style="flex:1;min-width:0"><div class="k">搭車點' + (p.e ? '・' + esc(p.e) : '') + '</div><div class="stop">' + esc(p.s) + '</div></div><div style="text-align:right">' + big + '</div></div>';
       if (st && st.net > 0) html += '<div class="info">已收 ' + money(st.net) + ' 元：' + esc(String(st.t).slice(5, 16)) + '・' + esc(st.op) + '（' + esc(st.pp) + '）</div>';
       if (pend) html += '<div class="info">這支手機還有 ' + money(pend) + ' 元待送出</div>';
       var btns = '';
-      if (due > 0 && !inCart(p.i)) btns += '<button class="btn primary" data-add="' + esc(p.i) + '">加入收款 ' + money(due) + ' 元</button>';
+      if (due > 0 && !inCart(p.i) && closedNow()) html += '<div class="info" style="color:var(--bad);font-weight:700">' + CLOSED_MSG + '</div>';
+      else if (due > 0 && !inCart(p.i)) btns += '<button class="btn primary" data-add="' + esc(p.i) + '">加入收款 ' + money(due) + ' 元</button>';
       if (inCart(p.i)) btns += '<button class="btn" disabled>已加入本次收款</button>';
       if (st && st.net > 0 && !pend) btns += '<button class="btn danger" data-refund="' + esc(p.i) + '">退費…</button>';
       if (p.s === '自往' && !p.x && twoPart()) {
@@ -1222,6 +1233,7 @@ var UI = (function () {
     var p = S.byId[id];
     var due = dueOf(p);
     if (!p || !(due > 0) || inCart(id)) return;
+    if (closedNow()) { toast(CLOSED_MSG); return; }
     S.cart.push({ id: id, n: p.n, c: p.c, k: p.k, s: p.s, amt: due });
     beep(1500);
     renderCart(); saveCart();
@@ -1609,7 +1621,7 @@ var UI = (function () {
     var cand = list.filter(function (p) { return !inCart(p.i); });
     for (var i = 0; i < cand.length; i++) {
       var q = cand[i];
-      if (!q.x && dueOf(q) > 0) { batchAdd(q, false); return; }
+      if (!q.x && dueOf(q) > 0) { if (closedNow()) { batchStop(q.n + '：' + CLOSED_MSG); return; } batchAdd(q, false); return; }
       if (needSelf(q)) { batchAdd(q, true); return; }
     }
     if (!cand.length) { beep(700); scanStatus(list[0].n + '：已經在清單裡（重複掃到，不會重算）'); return; }
