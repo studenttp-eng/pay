@@ -253,6 +253,7 @@
   .login { align-items: stretch; }
   .login .wrap { padding: 0; max-width: none; }
   .loginhead { background: var(--acc); color: #fff; padding: calc(30px + env(safe-area-inset-top)) 20px 20px; }
+  .loginhead .in { max-width: 520px; margin: 0 auto; }
   .loginhead h1 { margin: 0; font-family: var(--disp); font-weight: 400; font-size: 30px; line-height: 1.25; }
   .loginhead p { margin: 6px 0 0; font-size: 15px; opacity: .9; }
   .login .box { max-width: 560px; margin: 0 auto; background: transparent; box-shadow: none; padding: 16px 20px 24px; border-radius: 0; }
@@ -524,7 +525,7 @@ var UI = (function () {
 <!-- 登入 -->
 <section id="viewLogin" class="login" hidden>
   <div class="wrap" style="width:100%;padding-bottom:40px">
-    <div class="loginhead"><h1>錄取通知單收款</h1><p>各區淨智組櫃台用</p></div>
+    <div class="loginhead"><div class="in"><h1>錄取通知單收款</h1><p>各區淨智組櫃台用</p></div></div>
     <div class="box">
       <div id="inAppGuide" class="browser-guide" hidden>你正在 App 內建的瀏覽器裡，相機可能打不開。請點右上角選單，選「用瀏覽器開啟」（iPhone 用 Safari，Android 用 Chrome）。</div>
       <div id="apiField">
@@ -691,7 +692,7 @@ var UI = (function () {
 /* 錄取通知單｜手機收款（放在 GitHub Pages）
    後端是「錄取通知單作業系統」Apps Script 的公開部署；所有資料都經由它讀寫。 */
 (function () {
-  var VERSION = '0.11.1';
+  var VERSION = '0.11.2';
   var TZ = 'Asia/Taipei';
   var CODE_IN = /TW\d{8}/i;
 
@@ -877,7 +878,11 @@ var UI = (function () {
       .then(function (res) { return res.text(); })
       .then(function (text) {
         clearTimeout(timer);
-        try { return JSON.parse(text); } catch (e) { var err = new Error('伺服器回應的不是資料，請確認系統網址正確'); err.server = true; throw err; }
+        var j;
+        try { j = JSON.parse(text); } catch (e) { var err = new Error('伺服器回應的不是資料，請確認系統網址正確'); err.server = true; throw err; }
+        /* 後端是舊版、不認得這個動作：說清楚要找學務股更新部署 */
+        if (j && !j.ok && /^未知的動作/.test(String(j.error || ''))) { j.code = 'OLD_BACKEND'; j.error = '系統後端還沒更新，請通知學務股更新部署（收款頁 v' + VERSION + ' 需要新版後端）'; }
+        return j;
       }, function (e) {
         clearTimeout(timer);
         var err = new Error(e && e.name === 'AbortError' ? '連線逾時' : '網路連線失敗'); err.network = true; throw err;
