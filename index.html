@@ -537,7 +537,7 @@ var UI = (function () {
       <input id="inOp" class="t" maxlength="30" autocomplete="name" placeholder="例如：王小明">
       <div class="hint">照學務股建檔的寫法輸入（同名的例如：陳淑芬板橋）</div>
       <label class="f" for="inPass">櫃台通行碼</label>
-      <input id="inPass" class="t" type="password" autocomplete="off" maxlength="40">
+      <input id="inPass" class="t" type="password" autocomplete="off" maxlength="40" placeholder="ati.....">
       <div id="step2" hidden>
         <div class="f" style="font-size:15px;color:var(--mute);margin:16px 0 6px">要收款的活動</div>
         <div id="actPick"></div>
@@ -692,7 +692,7 @@ var UI = (function () {
 /* 錄取通知單｜手機收款（放在 GitHub Pages）
    後端是「錄取通知單作業系統」Apps Script 的公開部署；所有資料都經由它讀寫。 */
 (function () {
-  var VERSION = '0.12.0';
+  var VERSION = '0.12.1';
   var TZ = 'Asia/Taipei';
   var CODE_IN = /TW\d{8}/i;
 

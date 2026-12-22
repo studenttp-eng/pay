@@ -651,7 +651,7 @@ var UI = (function () {
 <section id="vLogin">
   <div class="loginhead"><div class="in"><h1>錄取通知單列印</h1><p>各區承辦用</p></div></div>
   <div class="loginbox">
-    <label class="f" for="inPass">列印碼</label><input id="inPass" class="t" type="password" autocomplete="off">
+    <label class="f" for="inPass">列印碼</label><input id="inPass" class="t" type="password" autocomplete="off" placeholder="提醒：善友 / 義工">
     <div class="hint" style="margin-top:4px">由學務股提供：學員活動、義工活動各一組</div>
     <label class="f" for="inWho">列印人姓名（選填）</label><input id="inWho" class="t" maxlength="30" placeholder="例如：內湖 王小明">
     <div class="hint" style="margin-top:4px">只記在列印紀錄，方便之後查是誰印的；<b>不會印在通知單上</b></div>
@@ -722,7 +722,7 @@ var $ = function (id) { return document.getElementById(id); };
 var esc = NL.esc;
 var S = { code: '', pass: '', who: '', info: null, job: null, busy: false, acts: null, kind: '' };
 /* 這個列印頁的版本；後端回傳的應有版本不同時提醒（GitHub 的 print.html 沒更新） */
-var PAGE_VERSION = '0.15.0';
+var PAGE_VERSION = '0.15.1';
 
 var store = {
   get: function (k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } },
