@@ -126,7 +126,10 @@
   .scanbox .status.err { color: #ffb4a9; }
   .scanbox .bar .btn { background: #2a2a2a; border-color: #444; color: #fff; width: 100%; }
 
-  .ui-toasts { bottom: calc(110px + env(safe-area-inset-bottom)); }
+  body .ui-toasts { bottom: calc(var(--toastb, 110px) + env(safe-area-inset-bottom)); }
+  @keyframes rowNew { from { background: #dfe9e3; } to { background: transparent; } }
+  .cart li.new { animation: rowNew 1.6s ease-out; }
+  @media (prefers-reduced-motion: reduce) { .cart li.new { animation: none; background: #e7efe9; } }
   .batchbtn { width: 100%; height: 52px; margin-top: 10px; border: 2px solid var(--acc); border-radius: 14px; background: var(--card); color: var(--acc); font-size: 17px; font-weight: 700; }
   .scanbox .binfo { font-size: 17px; font-weight: 700; margin-bottom: 8px; color: #fff; }
   .scanbox .binfo span { color: #ffd58a; }
@@ -616,7 +619,6 @@ var UI = (function () {
     <div id="cardBody"></div>
     <div class="actions">
       <button class="btn" data-close="cardOverlay">關閉</button>
-      <button class="btn primary" id="btnCardScan">繼續掃描</button>
     </div>
   </div>
 </div>
@@ -692,7 +694,7 @@ var UI = (function () {
 /* 錄取通知單｜手機收款（放在 GitHub Pages）
    後端是「錄取通知單作業系統」Apps Script 的公開部署；所有資料都經由它讀寫。 */
 (function () {
-  var VERSION = '0.12.1';
+  var VERSION = '0.12.2';
   var TZ = 'Asia/Taipei';
   var CODE_IN = /TW\d{8}/i;
 
@@ -1168,11 +1170,11 @@ var UI = (function () {
     $('dock').hidden = !!c.length;
     var pad = c.length ? $('cart').offsetHeight + 20 : 130;
     $('mainWrap').style.paddingBottom = Math.max(130, pad) + 'px';
-    if (!c.length) return;
+    if (!c.length) { document.body.style.setProperty('--toastb', '110px'); return; }
     var sum = c.reduce(function (a, x) { return a + x.amt; }, 0);
     var selfN = c.filter(function (x) { return x.self; }).length;
     $('cartList').innerHTML = c.map(function (x, i) {
-      return '<li><div style="min-width:0"><div class="nm2">' + esc(x.n) + '</div><div class="sub2">' + esc(x.k || '') + '・' + esc(x.s) + '</div></div>' +
+      return '<li' + (x.id === S.justAdded ? ' class="new"' : '') + '><div style="min-width:0"><div class="nm2">' + esc(x.n) + '</div><div class="sub2">' + esc(x.k || '') + '・' + esc(x.s) + '</div></div>' +
         '<div class="a' + (x.self ? ' s' : '') + '">' + (x.self ? '繳回上聯' : money(x.amt)) + '</div><button class="x" data-rm="' + i + '" aria-label="移除' + esc(x.n) + '">×</button></li>';
     }).join('');
     $('cartN').textContent = c.length;
@@ -1180,6 +1182,9 @@ var UI = (function () {
     $('cartHint').textContent = sum > 0 ? '先收下現金，再按確認' + (selfN ? '（其中自往 ' + selfN + ' 張只收上聯）' : '') : '自往不收費：收下本人簽名的上聯，再按確認';
     $('btnCartPay').textContent = sum > 0 ? '已收現金，確認' : '確認繳回上聯 ' + selfN + ' 張';
     $('mainWrap').style.paddingBottom = Math.max(130, $('cart').offsetHeight + 20) + 'px';
+    /* 提示訊息放在本次收款上方，不蓋住按鈕 */
+    document.body.style.setProperty('--toastb', ($('cart').offsetHeight + 12) + 'px');
+    S.justAdded = '';
   }
 
   /* ---------- 人員卡片 ---------- */
@@ -1225,7 +1230,6 @@ var UI = (function () {
     });
     if (mine && mine !== S.point) html += '<div class="note"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 3l9 16H3z"/><path d="M12 10v4M12 17v.5"/></svg><div>這位屬於「' + esc(mine) + '」收款點。你在' + esc(S.point) + '，跨區支援照收沒問題。</div></div>';
     $('cardBody').innerHTML = html;
-    $('btnCardScan').hidden = !S.fromScanner;
     show('cardOverlay');
   }
 
@@ -1236,10 +1240,17 @@ var UI = (function () {
     if (closedNow()) { toast(CLOSED_MSG); return; }
     S.cart.push({ id: id, n: p.n, c: p.c, k: p.k, s: p.s, amt: due });
     beep(1500);
-    renderCart(); saveCart();
-    if (S.fromKbd) { hide('cardOverlay'); toast(p.n + ' 已加入，可以掃下一張'); }
-    else if (S.fromScanner) { hide('cardOverlay'); openScanner(); }
-    else { openCard(p.c); }
+    S.justAdded = id; renderCart(); saveCart();
+    afterAdd(p);
+  }
+
+  /* 加入後：同一人還有別的場次可以收，卡片留著；否則關掉，回到本次收款，讓收款人自己選再掃一張或確認 */
+  function afterAdd(p) {
+    var more = (S.byCode[p.c] || []).some(function (q) { return !inCart(q.i) && ((!q.x && dueOf(q) > 0 && !closedNow()) || needSelf(q)); });
+    /* 另一個活動也還沒繳：卡片留著，才看得到「切過去收」 */
+    if (!more) more = otherPeople(function (q) { return q.c === p.c; }).some(function (o) { return otherDue(o).need; });
+    if (more) openCard(p.c); else hide('cardOverlay');
+    S.fromScanner = false;
     renderResults();
   }
 
@@ -1248,11 +1259,8 @@ var UI = (function () {
     if (!p || !needSelf(p) || inCart(id)) return;
     S.cart.push({ id: id, n: p.n, c: p.c, k: p.k, s: p.s, amt: 0, self: true });
     beep(1500);
-    renderCart(); saveCart();
-    if (S.fromKbd) { hide('cardOverlay'); toast(p.n + ' 已加入，可以掃下一張'); }
-    else if (S.fromScanner) { hide('cardOverlay'); openScanner(); }
-    else { openCard(p.c); }
-    renderResults();
+    S.justAdded = id; renderCart(); saveCart();
+    afterAdd(p);
   }
 
   function payCart() {
@@ -1813,7 +1821,6 @@ var UI = (function () {
       var r = e.target.closest('[data-refund]'); if (r) { refund(r.getAttribute('data-refund')); return; }
       var oa = e.target.closest('[data-oact]'); if (oa) { hide('cardOverlay'); goOther(oa.getAttribute('data-oact'), oa.getAttribute('data-code')); }
     });
-    $('btnCardScan').addEventListener('click', function () { hide('cardOverlay'); openScanner(); });
     $('cartList').addEventListener('click', function (e) { var x = e.target.closest('[data-rm]'); if (x) { S.cart.splice(Number(x.getAttribute('data-rm')), 1); saveCart(); renderAll(); } });
     $('btnCartClear').addEventListener('click', function () {
       UI.confirm({ title: '清空本次收款', text: '本次收款裡的 ' + S.cart.length + ' 筆都會移除（還沒確認，不會留下紀錄）。', ok: '清空', tone: 'warn' })
