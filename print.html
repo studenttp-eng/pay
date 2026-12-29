@@ -183,6 +183,11 @@
   .nl-cut2 { display: flex; align-items: center; gap: 3mm; font-size: 8.5pt; margin: 5mm 0 5mm; white-space: nowrap; }
   .nl-cut2::before, .nl-cut2::after { content: ""; flex: 1; border-top: 1.2px dashed #000; }
   .nl-fee { margin-top: 6mm; padding-left: 50%; min-height: 22mm; font-weight: 700; }
+  .nl-tbl { width: 100%; border-collapse: collapse; margin: 1mm 0 1.5mm; }
+  .nl-tbl th, .nl-tbl td { border: 1px solid #000; padding: .6mm 1.5mm; text-align: left; vertical-align: top; line-height: 1.45; }
+  .nl-tbl th { font-weight: 700; background: #e6e6e6; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .nl-page { position: relative; }
+  .nl-test { position: absolute; top: 3mm; right: 5mm; font: 700 9pt 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif; color: #555; border: 1px solid #888; border-radius: 1mm; padding: 0 2mm; }
   .nl-late { border: 1.5px solid #000; padding: 1mm 2.5mm; margin: 1.5mm 0; font-weight: 700; }
   .nl-ver { text-align: right; font: 7.5pt 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif; color: #333; margin-top: 1.5mm; }
   .nl-measure { position: absolute; left: -10000px; top: 0; width: 186mm; visibility: hidden; }
@@ -221,11 +226,35 @@ var NL = (function () {
     });
   }
 
+  /* 一行用 | 分隔欄位就是表格的一列；連續幾列合成一個表格。第一列下面接「| --- | --- |」時，第一列是標題列（粗體灰底） */
+  function isRow(ln) { return /^\s*\|.*\|\s*$/.test(ln); }
+  function cells(ln) { return ln.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(function (c) { return c.trim(); }); }
+  function table(rows, data, preview) {
+    var sep = function (r) { return /^[\s:\-|]+$/.test(r) && /-/.test(r); };
+    var head = rows.length > 1 && sep(rows[1]);
+    rows = rows.filter(function (r) { return !sep(r); });
+    var n = Math.max.apply(null, rows.map(function (r) { return cells(r).length; }));
+    return '<table class="nl-tbl">' + rows.map(function (r, i) {
+      var c = cells(r), tag = i === 0 && head ? 'th' : 'td', out = '';
+      for (var k = 0; k < n; k++) out += '<' + tag + '>' + rich(c[k] || '', data, preview) + '</' + tag + '>';
+      return '<tr>' + out + '</tr>';
+    }).join('') + '</table>';
+  }
+
   function lines(text, data, preview) {
     if (!String(text || '').trim()) return '';
-    return String(text).split('\n').map(function (ln) {
-      return '<p>' + (ln.trim() ? rich(ln, data, preview) : '&nbsp;') + '</p>';
-    }).join('');
+    var ls = String(text).split('\n'), out = '', i = 0;
+    while (i < ls.length) {
+      if (isRow(ls[i])) {
+        var rows = [];
+        while (i < ls.length && isRow(ls[i])) rows.push(ls[i++]);
+        out += table(rows, data, preview);
+        continue;
+      }
+      out += '<p>' + (ls[i].trim() ? rich(ls[i], data, preview) : '&nbsp;') + '</p>';
+      i++;
+    }
+    return out;
   }
 
   var ONE = ['標題', '副標題', '個人資料', '內文', '落款'];
@@ -722,7 +751,7 @@ var $ = function (id) { return document.getElementById(id); };
 var esc = NL.esc;
 var S = { code: '', pass: '', who: '', info: null, job: null, busy: false, acts: null, kind: '' };
 /* 這個列印頁的版本；後端回傳的應有版本不同時提醒（GitHub 的 print.html 沒更新） */
-var PAGE_VERSION = '0.15.1';
+var PAGE_VERSION = '0.16.0';
 
 var store = {
   get: function (k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } },
