@@ -694,7 +694,7 @@ var UI = (function () {
 /* 錄取通知單｜手機收款（放在 GitHub Pages）
    後端是「錄取通知單作業系統」Apps Script 的公開部署；所有資料都經由它讀寫。 */
 (function () {
-  var VERSION = '0.12.2';
+  var VERSION = '0.13.0';
   var TZ = 'Asia/Taipei';
   var CODE_IN = /TW\d{8}/i;
 
@@ -768,6 +768,8 @@ var UI = (function () {
   function otherLogins() { return getLogins().filter(function (x) { return x.api === S.api && x.act !== S.act && passOf(x.api, x.act); }); }
   /* 這個學代在其他已登入的活動裡有沒有 */
   function otherActFor(code) {
+    /* 只有正式學代（TW＋8 碼）才跨活動比對；自編代碼各活動自己編，可能撞號 */
+    if (!/^TW\d{8}$/.test(code)) return null;
     var l = otherLogins();
     for (var i = 0; i < l.length; i++) {
       var d = store.get('np1:data:' + lkey(l[i].api, l[i].act), null);
@@ -1023,11 +1025,14 @@ var UI = (function () {
   function search(raw) {
     var q = String(raw || '').trim();
     if (!q) return { list: [], total: 0 };
-    var m = q.toUpperCase().replace(/\s+/g, '').match(CODE_IN);
+    var flat = q.toUpperCase().replace(/\s+/g, '');
+    var m = flat.match(CODE_IN);
     if (m) return { code: m[0], list: S.byCode[m[0]] || [], exact: true };
+    /* 自編代碼（例如 JSY-0001）：和名單上的代碼完全一樣才算 */
+    if (S.byCode[flat]) return { code: flat, list: S.byCode[flat], exact: true };
     var Q = q.toUpperCase();
     var list = /^TW\d*$/.test(Q) ? S.people.filter(function (p) { return p.c.indexOf(Q) === 0; })
-      : S.people.filter(function (p) { return p.n.indexOf(q) >= 0; });
+      : S.people.filter(function (p) { return p.n.indexOf(q) >= 0 || (/^[A-Z0-9-]{2,}$/.test(flat) && p.c.indexOf(flat) === 0); });
     return { list: list.slice(0, 40), total: list.length };
   }
   function handleCode(raw) {
@@ -1223,7 +1228,7 @@ var UI = (function () {
       if (p.x) html += '<div class="info">這位已從名單移除，不能收款' + (netOf(p.i) > 0 ? '；收過的款請辦退費' : '') + '</div>';
       html += (btns ? '<div class="actions">' + btns + '</div>' : '') + '</div>';
     });
-    otherPeople(function (p) { return p.c === code; }).forEach(function (o) {
+    otherPeople(function (p) { return /^TW\d{8}$/.test(code) && p.c === code; }).forEach(function (o) {
       var od = otherDue(o);
       html += '<div class="note" style="background:#e8eef3;color:var(--ink)"><div style="flex:1">也在「<b>' + esc(o.L.name) + '</b>」名單：<b>' + esc(od.t) + '</b></div>' +
         (od.need ? '<button class="btn sm primary" data-oact="' + esc(o.L.act) + '" data-code="' + esc(code) + '">切過去收</button>' : '') + '</div>';
@@ -1248,7 +1253,7 @@ var UI = (function () {
   function afterAdd(p) {
     var more = (S.byCode[p.c] || []).some(function (q) { return !inCart(q.i) && ((!q.x && dueOf(q) > 0 && !closedNow()) || needSelf(q)); });
     /* 另一個活動也還沒繳：卡片留著，才看得到「切過去收」 */
-    if (!more) more = otherPeople(function (q) { return q.c === p.c; }).some(function (o) { return otherDue(o).need; });
+    if (!more) more = otherPeople(function (q) { return /^TW\d{8}$/.test(p.c) && q.c === p.c; }).some(function (o) { return otherDue(o).need; });
     if (more) openCard(p.c); else hide('cardOverlay');
     S.fromScanner = false;
     renderResults();
@@ -1613,7 +1618,8 @@ var UI = (function () {
     batchInfo();
   }
   function batchScan(raw, fromKbd) {
-    var m = String(raw || '').toUpperCase().replace(/\s+/g, '').match(CODE_IN);
+    var flat = String(raw || '').toUpperCase().replace(/\s+/g, '');
+    var m = flat.match(CODE_IN) || (S.byCode[flat] ? [flat] : null);
     var code = m ? m[0] : String(raw || '').slice(0, 40);
     var now = Date.now();
     /* 相機：同一張還在框裡會一直被讀到，2 秒內同一個代碼不重算（掃描器每掃一次都是有意的，不擋） */

@@ -269,7 +269,8 @@ var NL = (function () {
     return out;
   }
 
-  function barcode(code) {
+  function barcode(code, data) {
+    if (data && data['__條碼'] === '不印') return '';
     return code ? '<div class="nl-bc">' + code128(code) + '<div class="nl-code">' + esc(code) + '</div></div>' : '';
   }
 
@@ -287,7 +288,7 @@ var NL = (function () {
         '<span class="nl-htitle">' + rich(tpl[title], data, preview) + '</span></div>';
     };
     var person = function (k) {
-      return '<div class="nl-person plain"><div class="nl-fields">' + lines(tpl[k], data, preview) + '</div>' + barcode(code) + '</div>';
+      return '<div class="nl-person plain"><div class="nl-fields">' + lines(tpl[k], data, preview) + '</div>' + barcode(code, data) + '</div>';
     };
     return '<div class="nl-notice nl-two" style="font-family:' + esc(FONT[tpl['字型']] || FONT['芫荽']) + ';font-size:' + size + 'pt">' +
       head('上聯標籤', '上聯標題') + person('上聯個人資料') + late(data) +
@@ -311,7 +312,7 @@ var NL = (function () {
       (tpl['標題'] ? '<div class="nl-title">' + rich(tpl['標題'], data, preview) + '</div>' : '') +
       (tpl['副標題'] ? '<div class="nl-sub">' + rich(tpl['副標題'], data, preview) + '</div>' : '') +
       '<div class="nl-person"><div class="nl-fields">' + lines(tpl['個人資料'], data, preview) + '</div>' +
-      (code ? '<div class="nl-bc">' + code128(code) + '<div class="nl-code">' + esc(code) + '</div></div>' : '') + '</div>' +
+      barcode(code, data) + '</div>' +
       late(data) +
       '<div class="nl-body">' + lines(tpl['內文'], data, preview) + '</div>' +
       (String(tpl['落款'] || '').trim() ? '<div class="nl-sign">' + lines(tpl['落款'], data, preview) + '</div>' : '') +
@@ -751,7 +752,7 @@ var $ = function (id) { return document.getElementById(id); };
 var esc = NL.esc;
 var S = { code: '', pass: '', who: '', info: null, job: null, busy: false, acts: null, kind: '' };
 /* 這個列印頁的版本；後端回傳的應有版本不同時提醒（GitHub 的 print.html 沒更新） */
-var PAGE_VERSION = '0.16.0';
+var PAGE_VERSION = '0.17.0';
 
 var store = {
   get: function (k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } },
